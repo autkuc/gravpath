@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="assets/gravpath.svg" alt="gravpath" width="360" />
+  <img src="assets/gravpath.svg" alt="gravpath" width="340" />
 </p>
 
 # gravpath
