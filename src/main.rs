@@ -1,4 +1,7 @@
-use clap::{Parser, Subcommand};
+mod help;
+mod lock;
+
+use clap::{Parser, Subcommand, ValueEnum};
 use gravpath::{
     Client, Config, Error, Result, SessionOpts, TARGET_AGY_VERSION, TurnRequest, VERSION,
 };
@@ -11,7 +14,8 @@ use std::process::ExitCode;
 #[command(
     name = "gravpath",
     version = const_version(),
-    about = "Stable headless wrapper for agy (Google Antigravity CLI)"
+    about = "Stable headless wrapper for agy (Google Antigravity CLI)",
+    after_help = help::root::AFTER_HELP
 )]
 struct Cli {
     /// Path to the agy binary
@@ -34,9 +38,29 @@ struct Cli {
     command: Commands,
 }
 
+#[derive(Clone, Copy, ValueEnum)]
+enum StartMode {
+    #[cfg(feature = "server")]
+    Serve,
+    Acp,
+    Stdio,
+}
+
+impl StartMode {
+    fn as_str(self) -> &'static str {
+        match self {
+            #[cfg(feature = "server")]
+            Self::Serve => "serve",
+            Self::Acp => "acp",
+            Self::Stdio => "stdio",
+        }
+    }
+}
+
 #[derive(Subcommand)]
 enum Commands {
     /// Run a single prompt (reads stdin if omitted or "-")
+    #[command(after_help = help::run::AFTER_HELP)]
     Run {
         prompt: Option<String>,
         #[arg(short, long)]
@@ -48,18 +72,21 @@ enum Commands {
         #[arg(long)]
         schema: Option<String>,
     },
-    /// Start the REST + OpenAI-compatible HTTP server
-    #[cfg(feature = "server")]
-    Serve {
+    /// Start a persistent gravpath mode (serve, acp, or stdio); only one may run at a time
+    #[command(after_help = help::start::AFTER_HELP)]
+    Start {
+        /// Mode to run
+        #[arg(short, long, value_enum)]
+        mode: StartMode,
+        /// HTTP listen address (used with --mode serve)
+        #[cfg(feature = "server")]
         #[arg(short, long, env = "GRAVPATH_BIND", default_value = "127.0.0.1:4141")]
         bind: String,
+        /// Optional bearer token for /v1/* routes (used with --mode serve)
+        #[cfg(feature = "server")]
         #[arg(long, env = "GRAVPATH_TOKEN")]
         token: Option<String>,
     },
-    /// Run the stable ACP v1 JSON-RPC stdio server
-    Acp,
-    /// Run the stable NDJSON stdin/stdout channel
-    Stdio,
 }
 
 fn const_version() -> &'static str {
@@ -111,6 +138,7 @@ async fn run(cli: Cli) -> Result<()> {
             json,
             schema,
         } => {
+            let _lock = lock::acquire_shared()?;
             let prompt_text = read_prompt(prompt)?;
             let schema_val = match schema {
                 Some(s) => Some(parse_schema(&s)?),
@@ -151,24 +179,29 @@ async fn run(cli: Cli) -> Result<()> {
             }
             Ok(())
         }
-        #[cfg(feature = "server")]
-        Commands::Serve { bind, token } => {
+        Commands::Start {
+            mode,
+            #[cfg(feature = "server")]
+            bind,
+            #[cfg(feature = "server")]
+            token,
+        } => {
+            let _lock = lock::acquire_exclusive(mode.as_str())?;
             let client = Client::connect(cfg).await?;
-            let app = gravpath::http::router(client.backend(), token);
-            let listener = tokio::net::TcpListener::bind(&bind).await?;
-            eprintln!("gravpath {VERSION} listening on http://{bind}");
-            axum::serve(listener, app)
-                .with_graceful_shutdown(shutdown_signal())
-                .await?;
-            Ok(())
-        }
-        Commands::Acp => {
-            let client = Client::connect(cfg).await?;
-            gravpath::proxy_acp::run(client.backend()).await
-        }
-        Commands::Stdio => {
-            let client = Client::connect(cfg).await?;
-            gravpath::stdio::run(client.backend()).await
+            match mode {
+                #[cfg(feature = "server")]
+                StartMode::Serve => {
+                    let app = gravpath::http::router(client.backend(), token);
+                    let listener = tokio::net::TcpListener::bind(&bind).await?;
+                    eprintln!("gravpath {VERSION} listening on http://{bind}");
+                    axum::serve(listener, app)
+                        .with_graceful_shutdown(shutdown_signal())
+                        .await?;
+                    Ok(())
+                }
+                StartMode::Acp => gravpath::proxy_acp::run(client.backend()).await,
+                StartMode::Stdio => gravpath::stdio::run(client.backend()).await,
+            }
         }
     }
 }
