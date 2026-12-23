@@ -15,4 +15,10 @@ EXAMPLES:
 
 LOCKING & EXIT CODES:
   Blocked while `gravpath start` is running (override path via GRAVPATH_LOCK).
-  Exit codes: 0 ok, 1 runtime error, 2 invalid args/lock conflict, 3 missing agy/auth.";
+  Exit codes: 0 ok, 1 runtime error, 2 invalid args/lock conflict, 3 missing agy/auth.
+
+CHANGES:
+  v0.1.0 (target agy 1.6.2)
+    - Initial release; --dangerously-skip-permissions (alias: --yolo)
+    - Verbatim `-- <AGY_ARGS>...` passthrough and tempfile --schema handling
+    - Blocked while `gravpath start` holds the OS lock";

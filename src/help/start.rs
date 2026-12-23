@@ -24,4 +24,10 @@ EXAMPLES:
 
 LOCKING & EXIT CODES:
   Exclusive OS lock: only one `start` at a time; blocks `gravpath run` while active.
-  Exit codes: 0 ok, 1 runtime error, 2 invalid args/lock conflict, 3 missing agy/auth.";
+  Exit codes: 0 ok, 1 runtime error, 2 invalid args/lock conflict, 3 missing agy/auth.
+
+CHANGES:
+  v0.1.0 (target agy 1.6.2)
+    - Unified serve/acp/stdio under `start --mode <serve|acp|stdio>`
+    - --dangerously-skip-permissions (alias: --yolo) and `-- <AGY_ARGS>...` passthrough
+    - Exclusive OS lock prevents multiple `start` instances or concurrent `run`";
