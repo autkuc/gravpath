@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="assets/gravpath.svg" alt="gravpath — Stable headless bridge for agy" width="800" />
+  <img src="assets/gravpath.svg" alt="gravpath" width="360" />
 </p>
 
 # gravpath
