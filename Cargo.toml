@@ -8,8 +8,10 @@ description = "Stable headless Rust library and CLI wrapper for agy (Google Anti
 target_agy = "1.6.2"
 
 [features]
-default = ["server"]
-server = ["dep:axum", "dep:tokio-stream"]
+default = ["acp", "http", "stdio"]
+acp = []
+http = ["dep:axum", "dep:tokio-stream"]
+stdio = []
 
 [dependencies]
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "process", "io-util", "sync", "time", "signal", "net"] }

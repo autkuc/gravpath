@@ -1,14 +1,21 @@
+#[cfg(feature = "acp")]
 pub mod acp;
-#[cfg(feature = "server")]
+#[cfg(feature = "http")]
 pub mod http;
+#[cfg(feature = "stdio")]
 pub mod stdio;
 
+#[cfg(any(feature = "acp", feature = "stdio"))]
 use crate::types::Result;
+#[cfg(any(feature = "acp", feature = "stdio"))]
 use std::future::Future;
+#[cfg(any(feature = "acp", feature = "stdio"))]
 use tokio::io::{AsyncReadExt, AsyncWriteExt, BufReader, DuplexStream};
+#[cfg(any(feature = "acp", feature = "stdio"))]
 use tokio::sync::mpsc;
 
 /// Bridge blocking std::io::{stdin,stdout} to async duplex streams so we don't need tokio's `io-std`.
+#[cfg(any(feature = "acp", feature = "stdio"))]
 pub(crate) async fn bridge_stdio<F, Fut>(f: F) -> Result<()>
 where
     F: FnOnce(BufReader<DuplexStream>, DuplexStream) -> Fut,

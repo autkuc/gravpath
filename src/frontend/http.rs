@@ -1,4 +1,4 @@
-#![cfg(feature = "server")]
+#![cfg(feature = "http")]
 
 use std::convert::Infallible;
 use std::path::PathBuf;

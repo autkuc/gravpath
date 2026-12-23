@@ -28,9 +28,9 @@ enum Command {
     Start {
         mode: Mode,
         model: Option<String>,
-        #[cfg(feature = "server")]
+        #[cfg(feature = "http")]
         bind: String,
-        #[cfg(feature = "server")]
+        #[cfg(feature = "http")]
         token: Option<String>,
     },
 }
@@ -130,9 +130,9 @@ fn parse_args() -> Result<Option<Cli>> {
     let mut schema = None;
 
     let mut mode: Option<Mode> = None;
-    #[cfg(feature = "server")]
+    #[cfg(feature = "http")]
     let mut bind = "127.0.0.1:4141".to_string();
-    #[cfg(feature = "server")]
+    #[cfg(feature = "http")]
     let mut token: Option<String> = None;
 
     while let Some(arg) = iter.next() {
@@ -175,9 +175,9 @@ fn parse_args() -> Result<Option<Cli>> {
             _ if subcmd.as_deref() == Some("start") => match arg.as_str() {
                 "-m" | "--mode" => mode = Some(parse_mode(&next_val(&mut iter, "--mode")?)?),
                 "--model" => model = Some(next_val(&mut iter, "--model")?),
-                #[cfg(feature = "server")]
+                #[cfg(feature = "http")]
                 "-b" | "--bind" => bind = next_val(&mut iter, "--bind")?,
-                #[cfg(feature = "server")]
+                #[cfg(feature = "http")]
                 "--token" => token = Some(next_val(&mut iter, "--token")?),
                 other => {
                     return Err(Error::InvalidRequest(format!("unknown flag `{other}`")));
@@ -198,9 +198,9 @@ fn parse_args() -> Result<Option<Cli>> {
         Some("start") => Command::Start {
             mode: mode.ok_or_else(|| Error::InvalidRequest("missing --mode <http|acp|stdio>".into()))?,
             model,
-            #[cfg(feature = "server")]
+            #[cfg(feature = "http")]
             bind,
-            #[cfg(feature = "server")]
+            #[cfg(feature = "http")]
             token,
         },
         _ => {
@@ -303,16 +303,16 @@ async fn run(cli: Cli) -> Result<()> {
         Command::Start {
             mode,
             model,
-            #[cfg(feature = "server")]
+            #[cfg(feature = "http")]
             bind,
-            #[cfg(feature = "server")]
+            #[cfg(feature = "http")]
             token,
         } => {
             let _lock = lock::acquire_exclusive(mode.as_str())?;
             let cfg = Config { model, ..cfg };
             let client = Client::connect(cfg).await?;
             match mode {
-                #[cfg(feature = "server")]
+                #[cfg(feature = "http")]
                 Mode::Http => {
                     let app = gravpath::frontend::http::router(client.backend(), token);
                     let listener = tokio::net::TcpListener::bind(&bind).await?;
@@ -322,10 +322,16 @@ async fn run(cli: Cli) -> Result<()> {
                         .await?;
                     Ok(())
                 }
-                #[cfg(not(feature = "server"))]
-                Mode::Http => Err(Error::Unsupported("server feature not enabled".into())),
+                #[cfg(not(feature = "http"))]
+                Mode::Http => Err(Error::Unsupported("http feature not enabled".into())),
+                #[cfg(feature = "acp")]
                 Mode::Acp => gravpath::frontend::acp::run(client.backend()).await,
+                #[cfg(not(feature = "acp"))]
+                Mode::Acp => Err(Error::Unsupported("acp feature not enabled".into())),
+                #[cfg(feature = "stdio")]
                 Mode::Stdio => gravpath::frontend::stdio::run(client.backend()).await,
+                #[cfg(not(feature = "stdio"))]
+                Mode::Stdio => Err(Error::Unsupported("stdio feature not enabled".into())),
             }
         }
     }
@@ -356,7 +362,7 @@ fn parse_schema(raw: &str) -> Result<Value> {
         .map_err(|e| Error::InvalidRequest(format!("invalid json schema: {e}")))
 }
 
-#[cfg(feature = "server")]
+#[cfg(feature = "http")]
 async fn shutdown_signal() {
     let ctrl_c = async {
         let _ = tokio::signal::ctrl_c().await;
