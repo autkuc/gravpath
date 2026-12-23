@@ -1,7 +1,6 @@
 mod help;
 mod lock;
 
-use clap::{Parser, Subcommand, ValueEnum};
 use gravpath::{
     Client, Config, Error, Mode, Result, SessionOpts, TARGET_AGY_VERSION, TurnRequest, VERSION,
 };
@@ -10,107 +9,224 @@ use std::io::Read;
 use std::path::PathBuf;
 use std::process::ExitCode;
 
-#[derive(Parser)]
-#[command(
-    name = "gravpath",
-    version = const_version(),
-    about = help::root::ABOUT,
-    after_help = help::root::AFTER_HELP
-)]
 struct Cli {
-    /// Path to the agy binary
-    #[arg(long, global = true)]
     bin: Option<PathBuf>,
-
-    /// Default working directory for sessions
-    #[arg(long, global = true)]
     cwd: Option<PathBuf>,
-
-    /// Auto-approve all tool permission requests (alias: --yolo)
-    #[arg(long = "dangerously-skip-permissions", alias = "yolo", global = true)]
     allow_all: bool,
-
-    #[command(subcommand)]
-    command: Commands,
+    extra_args: Vec<String>,
+    command: Command,
 }
 
-#[derive(Clone, Copy, ValueEnum)]
-enum StartMode {
-    #[cfg(feature = "server")]
-    #[value(alias = "serve")]
-    Http,
-    Acp,
-    Stdio,
+enum Command {
+    Run {
+        prompt: Option<String>,
+        model: Option<String>,
+        session: Option<String>,
+        json: bool,
+        schema: Option<String>,
+    },
+    Start {
+        mode: Mode,
+        #[cfg(feature = "server")]
+        bind: String,
+        #[cfg(feature = "server")]
+        token: Option<String>,
+    },
 }
 
-impl From<StartMode> for Mode {
-    fn from(m: StartMode) -> Self {
-        match m {
-            #[cfg(feature = "server")]
-            StartMode::Http => Mode::Http,
-            StartMode::Acp => Mode::Acp,
-            StartMode::Stdio => Mode::Stdio,
-        }
+fn version_string() -> String {
+    format!("gravpath {VERSION} (target agy {TARGET_AGY_VERSION})")
+}
+
+fn print_root_help() {
+    println!(
+        "{}\n\n\
+         Usage: gravpath [OPTIONS] <COMMAND>\n\n\
+         Commands:\n  \
+           run    {}\n  \
+           start  {}\n\n\
+         Options:\n  \
+           --bin <BIN>                     Path to the agy binary\n  \
+           --cwd <CWD>                     Default working directory for sessions\n  \
+           --dangerously-skip-permissions  Auto-approve all tool permission requests (alias: --yolo)\n  \
+           -h, --help                      Print help\n  \
+           -V, --version                   Print version\n\n\
+         {}",
+        help::root::ABOUT,
+        help::run::ABOUT,
+        help::start::ABOUT,
+        help::root::AFTER_HELP,
+    );
+}
+
+fn print_run_help() {
+    println!(
+        "{}\n\n\
+         Usage: gravpath run [OPTIONS] [PROMPT] [-- <EXTRA_ARGS>...]\n\n\
+         Options:\n  \
+           -m, --model <MODEL>             Model slug\n  \
+           -s, --session <SESSION>         Resume an existing session by ID\n  \
+               --json                      Print full TurnResult as JSON\n  \
+               --schema <SCHEMA>           Inline JSON schema or path to schema file\n  \
+               --bin <BIN>                 Path to the agy binary\n  \
+               --cwd <CWD>                 Default working directory for sessions\n  \
+               --dangerously-skip-permissions  Auto-approve all permissions (alias: --yolo)\n  \
+           -h, --help                      Print help\n\n\
+         {}",
+        help::run::ABOUT,
+        help::run::AFTER_HELP,
+    );
+}
+
+fn print_start_help() {
+    println!(
+        "{}\n\n\
+         Usage: gravpath start [OPTIONS] --mode <MODE> [-- <EXTRA_ARGS>...]\n\n\
+         Options:\n  \
+           -m, --mode <MODE>               Mode: http (alias: serve), acp, stdio\n  \
+           -b, --bind <BIND>               HTTP bind address [env: GRAVPATH_BIND] [default: 127.0.0.1:4141]\n  \
+               --token <TOKEN>             Bearer token for /v1/* [env: GRAVPATH_TOKEN]\n  \
+               --bin <BIN>                 Path to the agy binary\n  \
+               --cwd <CWD>                 Default working directory for sessions\n  \
+               --dangerously-skip-permissions  Auto-approve all permissions (alias: --yolo)\n  \
+           -h, --help                      Print help\n\n\
+         {}",
+        help::start::ABOUT,
+        help::start::AFTER_HELP,
+    );
+}
+
+fn parse_mode(s: &str) -> Result<Mode> {
+    match s {
+        "http" | "serve" => Ok(Mode::Http),
+        "acp" => Ok(Mode::Acp),
+        "stdio" => Ok(Mode::Stdio),
+        _ => Err(Error::InvalidRequest(format!(
+            "invalid mode `{s}` (expected: http, acp, stdio)"
+        ))),
     }
 }
 
-#[derive(Subcommand)]
-enum Commands {
-    #[command(about = help::run::ABOUT, after_help = help::run::AFTER_HELP)]
-    Run {
-        /// Prompt text (reads stdin if omitted or "-")
-        prompt: Option<String>,
-        /// Model slug
-        #[arg(short, long)]
-        model: Option<String>,
-        /// Resume an existing session by ID
-        #[arg(short, long)]
-        session: Option<String>,
-        /// Print full TurnResult as JSON
-        #[arg(long)]
-        json: bool,
-        /// Inline JSON schema or path to schema file
-        #[arg(long)]
-        schema: Option<String>,
-        /// Extra arguments passed verbatim to agy (after `--`)
-        #[arg(last = true)]
-        extra_args: Vec<String>,
-    },
-    #[command(about = help::start::ABOUT, after_help = help::start::AFTER_HELP)]
-    Start {
-        /// Mode to run
-        #[arg(short, long, value_enum)]
-        mode: StartMode,
-        /// HTTP listen address (used with --mode http)
-        #[cfg(feature = "server")]
-        #[arg(short, long, env = "GRAVPATH_BIND", default_value = "127.0.0.1:4141")]
-        bind: String,
-        /// Optional bearer token for /v1/* routes (used with --mode http)
-        #[cfg(feature = "server")]
-        #[arg(long, env = "GRAVPATH_TOKEN")]
-        token: Option<String>,
-        /// Extra arguments passed verbatim to agy (after `--`)
-        #[arg(last = true)]
-        extra_args: Vec<String>,
-    },
+fn next_val(iter: &mut impl Iterator<Item = String>, flag: &str) -> Result<String> {
+    iter.next()
+        .ok_or_else(|| Error::InvalidRequest(format!("missing value for {flag}")))
 }
 
-fn const_version() -> &'static str {
-    // Leak once for clap's &'static str requirement.
-    Box::leak(format!("{VERSION} (target agy {TARGET_AGY_VERSION})").into_boxed_str())
+/// Returns `Ok(None)` when help or version was printed and the process should exit 0.
+fn parse_args() -> Result<Option<Cli>> {
+    let mut iter = std::env::args().skip(1);
+    let mut bin = None;
+    let mut cwd = None;
+    let mut allow_all = false;
+    let mut extra_args = Vec::new();
+    let mut subcmd: Option<String> = None;
+
+    let mut prompt = None;
+    let mut model = None;
+    let mut session = None;
+    let mut json = false;
+    let mut schema = None;
+
+    let mut mode: Option<Mode> = None;
+    #[cfg(feature = "server")]
+    let mut bind = std::env::var("GRAVPATH_BIND")
+        .ok()
+        .filter(|s| !s.is_empty())
+        .unwrap_or_else(|| "127.0.0.1:4141".into());
+    #[cfg(feature = "server")]
+    let mut token = std::env::var("GRAVPATH_TOKEN")
+        .ok()
+        .filter(|s| !s.is_empty());
+
+    while let Some(arg) = iter.next() {
+        if arg == "--" {
+            extra_args.extend(iter);
+            break;
+        }
+        match arg.as_str() {
+            "-h" | "--help" => {
+                match subcmd.as_deref() {
+                    Some("run") => print_run_help(),
+                    Some("start") => print_start_help(),
+                    _ => print_root_help(),
+                }
+                return Ok(None);
+            }
+            "-V" | "--version" => {
+                println!("{}", version_string());
+                return Ok(None);
+            }
+            "--bin" => bin = Some(PathBuf::from(next_val(&mut iter, "--bin")?)),
+            "--cwd" => cwd = Some(PathBuf::from(next_val(&mut iter, "--cwd")?)),
+            "--dangerously-skip-permissions" | "--yolo" => allow_all = true,
+            _ if subcmd.is_none() => match arg.as_str() {
+                "run" | "start" => subcmd = Some(arg),
+                other => {
+                    return Err(Error::InvalidRequest(format!("unknown command `{other}`")));
+                }
+            },
+            _ if subcmd.as_deref() == Some("run") => match arg.as_str() {
+                "-m" | "--model" => model = Some(next_val(&mut iter, "--model")?),
+                "-s" | "--session" => session = Some(next_val(&mut iter, "--session")?),
+                "--json" => json = true,
+                "--schema" => schema = Some(next_val(&mut iter, "--schema")?),
+                other if other.starts_with('-') && other != "-" => {
+                    return Err(Error::InvalidRequest(format!("unknown flag `{other}`")));
+                }
+                _ => prompt = Some(arg),
+            },
+            _ if subcmd.as_deref() == Some("start") => match arg.as_str() {
+                "-m" | "--mode" => mode = Some(parse_mode(&next_val(&mut iter, "--mode")?)?),
+                #[cfg(feature = "server")]
+                "-b" | "--bind" => bind = next_val(&mut iter, "--bind")?,
+                #[cfg(feature = "server")]
+                "--token" => token = Some(next_val(&mut iter, "--token")?),
+                other => {
+                    return Err(Error::InvalidRequest(format!("unknown flag `{other}`")));
+                }
+            },
+            _ => unreachable!(),
+        }
+    }
+
+    let command = match subcmd.as_deref() {
+        Some("run") => Command::Run {
+            prompt,
+            model,
+            session,
+            json,
+            schema,
+        },
+        Some("start") => Command::Start {
+            mode: mode.ok_or_else(|| Error::InvalidRequest("missing --mode <http|acp|stdio>".into()))?,
+            #[cfg(feature = "server")]
+            bind,
+            #[cfg(feature = "server")]
+            token,
+        },
+        _ => {
+            print_root_help();
+            return Err(Error::InvalidRequest("missing command (run | start)".into()));
+        }
+    };
+
+    Ok(Some(Cli {
+        bin,
+        cwd,
+        allow_all,
+        extra_args,
+        command,
+    }))
 }
 
 #[tokio::main]
 async fn main() -> ExitCode {
-    let cli = match Cli::try_parse() {
-        Ok(c) => c,
-        Err(e) => {
-            let _ = e.print();
-            return if e.exit_code() == 0 {
-                ExitCode::SUCCESS
-            } else {
-                ExitCode::from(2)
-            };
+    let cli = match parse_args() {
+        Ok(Some(c)) => c,
+        Ok(None) => return ExitCode::SUCCESS,
+        Err(err) => {
+            eprintln!("gravpath: {err}");
+            return ExitCode::from(2);
         }
     };
 
@@ -128,23 +244,22 @@ async fn main() -> ExitCode {
 }
 
 async fn run(cli: Cli) -> Result<()> {
-    let mut cfg = Config {
+    let cfg = Config {
         binary: cli.bin,
         cwd: cli.cwd.clone(),
         allow_all: cli.allow_all,
+        extra_args: cli.extra_args,
         ..Default::default()
     };
 
     match cli.command {
-        Commands::Run {
+        Command::Run {
             prompt,
             model,
             session,
             json,
             schema,
-            extra_args,
         } => {
-            cfg.extra_args = extra_args;
             let _lock = lock::acquire_shared()?;
             let prompt_text = read_prompt(prompt)?;
             let schema_val = match schema {
@@ -186,16 +301,13 @@ async fn run(cli: Cli) -> Result<()> {
             }
             Ok(())
         }
-        Commands::Start {
+        Command::Start {
             mode,
             #[cfg(feature = "server")]
             bind,
             #[cfg(feature = "server")]
             token,
-            extra_args,
         } => {
-            cfg.extra_args = extra_args;
-            let mode: Mode = mode.into();
             let _lock = lock::acquire_exclusive(mode.as_str())?;
             let client = Client::connect(cfg).await?;
             match mode {

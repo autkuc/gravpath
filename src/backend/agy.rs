@@ -2,11 +2,31 @@ use crate::types::{Error, ModelInfo, Result, TurnRequest, TurnResult, Usage};
 use serde::Deserialize;
 use serde_json::Value;
 use std::collections::BTreeMap;
-use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 use tokio::process::{Child, ChildStdin, Command};
+
+static SCHEMA_SEQ: AtomicU64 = AtomicU64::new(0);
+
+struct TempFile(PathBuf);
+
+impl TempFile {
+    fn create(bytes: &[u8]) -> Result<Self> {
+        let seq = SCHEMA_SEQ.fetch_add(1, Ordering::Relaxed);
+        let path = std::env::temp_dir()
+            .join(format!("gravpath-schema-{}-{seq}.json", std::process::id()));
+        std::fs::write(&path, bytes)?;
+        Ok(Self(path))
+    }
+}
+
+impl Drop for TempFile {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_file(&self.0);
+    }
+}
 
 /// Strip Windows verbatim path prefixes (`\\?\` and `\\?\UNC\`).
 pub fn clean_path(p: &Path) -> PathBuf {
@@ -211,12 +231,10 @@ pub async fn oneshot_schema(
         .as_ref()
         .ok_or_else(|| Error::InvalidRequest("schema is required for oneshot_schema".into()))?;
 
-    let mut tmp = tempfile::NamedTempFile::new()?;
     let schema_bytes = serde_json::to_vec(schema)
         .map_err(|e| Error::InvalidRequest(format!("invalid schema json: {e}")))?;
-    tmp.write_all(&schema_bytes)?;
-    tmp.flush()?;
-    let schema_path = tmp.path().to_path_buf();
+    let tmp = TempFile::create(&schema_bytes)?;
+    let schema_path = tmp.0.clone();
 
     let mut cmd = Command::new(bin);
     cmd.arg("-p")
@@ -308,4 +326,25 @@ fn parse_envelope(stdout: &str) -> Option<OneshotEnvelope> {
         }
     }
     None
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn clean_path_strips_verbatim_prefixes() {
+        assert_eq!(clean_path(Path::new(r"\\?\C:\foo\bar")), PathBuf::from(r"C:\foo\bar"));
+        assert_eq!(clean_path(Path::new(r"\\?\UNC\srv\share\a")), PathBuf::from(r"\\srv\share\a"));
+        assert_eq!(clean_path(Path::new("/tmp/a")), PathBuf::from("/tmp/a"));
+    }
+
+    #[test]
+    fn parse_models_strips_spinner_frames() {
+        let raw = "\r\u{280b} Fetching available models...\rgemini-4-neon-high   Gemini Neon (High)\ngemini-4-hydrogen-low\tGemini Hydrogen (Low)\n";
+        let m = parse_models(raw);
+        assert_eq!(m.len(), 2);
+        assert_eq!(m[0].id, "gemini-4-neon-high");
+        assert_eq!(m[1].display_name, "Gemini Hydrogen (Low)");
+    }
 }

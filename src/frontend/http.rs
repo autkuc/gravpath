@@ -3,7 +3,10 @@
 use std::convert::Infallible;
 use std::path::PathBuf;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{SystemTime, UNIX_EPOCH};
+
+static COMPLETION_SEQ: AtomicU64 = AtomicU64::new(1);
 
 use axum::Json;
 use axum::Router;
@@ -17,7 +20,6 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 use tokio::sync::mpsc;
 use tokio_stream::wrappers::ReceiverStream;
-use uuid::Uuid;
 
 use crate::transform::{self, ChatMessage};
 use crate::types::{
@@ -97,6 +99,18 @@ fn ct_eq(a: &[u8], b: &[u8]) -> bool {
         return false;
     }
     a.iter().zip(b).fold(0u8, |acc, (x, y)| acc | (x ^ y)) == 0
+}
+
+#[cfg(test)]
+mod tests {
+    use super::ct_eq;
+
+    #[test]
+    fn ct_eq_checks_exact_match() {
+        assert!(ct_eq(b"secret", b"secret"));
+        assert!(!ct_eq(b"secret", b"secrex"));
+        assert!(!ct_eq(b"secret", b"short"));
+    }
 }
 
 async fn bearer_auth(
@@ -347,7 +361,8 @@ async fn chat_completions(
         }
     };
 
-    let completion_id = format!("chatcmpl-{}", Uuid::new_v4());
+    let seq = COMPLETION_SEQ.fetch_add(1, Ordering::Relaxed);
+    let completion_id = format!("chatcmpl-{}-{seq}", unix_timestamp());
     let created = unix_timestamp();
 
     if req.stream.unwrap_or(false) {

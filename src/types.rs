@@ -1,10 +1,10 @@
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::collections::BTreeMap;
+use std::fmt;
 use std::future::Future;
 use std::path::PathBuf;
 use std::pin::Pin;
-use thiserror::Error;
 use tokio::sync::mpsc;
 
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
@@ -14,26 +14,48 @@ pub type Result<T> = std::result::Result<T, Error>;
 pub type BoxFuture<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
 pub type EventRx = mpsc::Receiver<Event>;
 
-#[derive(Debug, Error)]
+#[derive(Debug)]
 pub enum Error {
-    #[error("agy binary not found")]
     BinaryNotFound,
-    #[error("authentication required: {0}")]
     AuthRequired(String),
-    #[error("session not found: {0}")]
     SessionNotFound(String),
-    #[error("invalid request: {0}")]
     InvalidRequest(String),
-    #[error("unsupported: {0}")]
     Unsupported(String),
-    #[error("agy exited ({code:?}): {stderr}")]
     ProcessExited { code: Option<i32>, stderr: String },
-    #[error("protocol error: {0}")]
     Protocol(String),
-    #[error("timed out")]
     Timeout,
-    #[error("io: {0}")]
-    Io(#[from] std::io::Error),
+    Io(std::io::Error),
+}
+
+impl fmt::Display for Error {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::BinaryNotFound => write!(f, "agy binary not found"),
+            Self::AuthRequired(m) => write!(f, "authentication required: {m}"),
+            Self::SessionNotFound(id) => write!(f, "session not found: {id}"),
+            Self::InvalidRequest(m) => write!(f, "invalid request: {m}"),
+            Self::Unsupported(m) => write!(f, "unsupported: {m}"),
+            Self::ProcessExited { code, stderr } => write!(f, "agy exited ({code:?}): {stderr}"),
+            Self::Protocol(m) => write!(f, "protocol error: {m}"),
+            Self::Timeout => write!(f, "timed out"),
+            Self::Io(e) => write!(f, "io: {e}"),
+        }
+    }
+}
+
+impl std::error::Error for Error {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match self {
+            Self::Io(e) => Some(e),
+            _ => None,
+        }
+    }
+}
+
+impl From<std::io::Error> for Error {
+    fn from(e: std::io::Error) -> Self {
+        Self::Io(e)
+    }
 }
 
 #[derive(Debug, Clone, Default)]
@@ -125,7 +147,6 @@ impl Mode {
 }
 
 pub trait Backend: Send + Sync {
-    /// Whether this backend can handle raw ACP JSON-RPC passthrough directly.
     fn supports_raw_acp(&self) -> bool {
         true
     }

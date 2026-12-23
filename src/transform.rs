@@ -125,3 +125,20 @@ pub async fn dispatch(
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn messages_fold_and_reuse() {
+        let msgs = vec![
+            ChatMessage { role: "system".into(), content: json!("be brief") },
+            ChatMessage { role: "user".into(), content: json!("hi") },
+        ];
+        assert_eq!(messages_to_prompt(&msgs, false).unwrap(), "system: be brief\n\nuser: hi");
+        assert_eq!(messages_to_prompt(&msgs, true).unwrap(), "hi");
+        assert!(messages_to_prompt(&[], false).is_err());
+    }
+}
