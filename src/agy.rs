@@ -204,6 +204,7 @@ pub async fn oneshot_schema(
     session_id: Option<&str>,
     req: &TurnRequest,
     allow_all: bool,
+    extra_args: &[String],
 ) -> Result<TurnResult> {
     let schema = req
         .schema
@@ -235,6 +236,9 @@ pub async fn oneshot_schema(
     }
     if allow_all {
         cmd.arg("--dangerously-skip-permissions");
+    }
+    if !extra_args.is_empty() {
+        cmd.args(extra_args);
     }
     if let Some(dir) = cwd {
         cmd.current_dir(clean_path(dir));

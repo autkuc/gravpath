@@ -34,6 +34,7 @@ fn mock_config(allow_all: bool, env: BTreeMap<String, String>) -> Config {
         binary: Some(mock_agy_path()),
         cwd: None,
         allow_all,
+        extra_args: Vec::new(),
         env,
     }
 }
@@ -85,7 +86,7 @@ async fn oneshot_schema_uses_tempfile_and_ignores_unknown_fields() {
         schema: Some(json!({ "type": "object", "properties": { "ok": { "type": "boolean" } } })),
         timeout_ms: Some(5000),
     };
-    let res = agy::oneshot_schema(&bin, &BTreeMap::new(), None, Some("conv-42"), &req, false)
+    let res = agy::oneshot_schema(&bin, &BTreeMap::new(), None, Some("conv-42"), &req, false, &[])
         .await
         .expect("oneshot_schema failed");
 
@@ -204,6 +205,37 @@ async fn acp_session_stream_unknown_events_and_errors() {
     assert!(got_done);
 
     backend.close_session(&s1.id).await.expect("close_session failed");
+}
+
+#[tokio::test]
+async fn acp_passthrough_extra_args() {
+    let mut cfg = mock_config(true, BTreeMap::new());
+    cfg.extra_args = vec!["--sandbox".into(), "--add-dir".into(), "/tmp".into()];
+    let backend = AcpBackend::connect(cfg).await.expect("connect failed");
+    let s = backend
+        .create_session(SessionOpts::default())
+        .await
+        .expect("create_session failed");
+    let mut rx = backend
+        .send_turn(
+            &s.id,
+            TurnRequest {
+                prompt: "__ARGS__".into(),
+                ..Default::default()
+            },
+        )
+        .await
+        .expect("send_turn failed");
+    let mut text = String::new();
+    while let Some(ev) = rx.recv().await {
+        if let Event::Text { text: t } = ev {
+            text.push_str(&t);
+        }
+    }
+    assert_eq!(
+        text,
+        "--process-per-session --dangerously-skip-permissions --sandbox --add-dir /tmp"
+    );
 }
 
 #[tokio::test]

@@ -23,8 +23,12 @@ struct Cli {
     cwd: Option<PathBuf>,
 
     /// Auto-approve all tool permission requests
-    #[arg(long, global = true)]
+    #[arg(long = "dangerously-skip-permissions", alias = "yolo", global = true)]
     allow_all: bool,
+
+    /// Extra arguments passed straight through to agy (use after `--`)
+    #[arg(last = true, global = true)]
+    extra_args: Vec<String>,
 
     #[command(subcommand)]
     command: Commands,
@@ -95,6 +99,7 @@ async fn run(cli: Cli) -> Result<()> {
         binary: cli.bin,
         cwd: cli.cwd.clone(),
         allow_all: cli.allow_all,
+        extra_args: cli.extra_args,
         ..Default::default()
     };
 

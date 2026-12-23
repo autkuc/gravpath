@@ -271,6 +271,9 @@ async fn spawn_and_init(bin: &PathBuf, cfg: &Config) -> Result<Arc<ProcState>> {
     if cfg.allow_all {
         cmd.arg("--dangerously-skip-permissions");
     }
+    if !cfg.extra_args.is_empty() {
+        cmd.args(&cfg.extra_args);
+    }
     if let Some(cwd) = &cfg.cwd {
         cmd.current_dir(agy::clean_path(cwd));
     }
@@ -693,6 +696,7 @@ impl Backend for AcpBackend {
                 let env = self.inner.cfg.env.clone();
                 let cwd = self.inner.cfg.cwd.clone();
                 let allow_all = self.inner.cfg.allow_all;
+                let extra_args = self.inner.cfg.extra_args.clone();
                 tokio::spawn(async move {
                     match agy::oneshot_schema(
                         &bin,
@@ -701,6 +705,7 @@ impl Backend for AcpBackend {
                         Some(&session_id),
                         &req,
                         allow_all,
+                        &extra_args,
                     )
                     .await
                     {

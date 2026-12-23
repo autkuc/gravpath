@@ -41,6 +41,7 @@ pub struct Config {
     pub binary: Option<PathBuf>,
     pub cwd: Option<PathBuf>,
     pub allow_all: bool,
+    pub extra_args: Vec<String>,
     pub env: BTreeMap<String, String>,
 }
 

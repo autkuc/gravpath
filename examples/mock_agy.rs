@@ -17,7 +17,7 @@ fn main() {
     }
 
     if args[0] == "acp" {
-        run_acp();
+        run_acp(&args[1..]);
         return;
     }
 
@@ -75,7 +75,7 @@ fn send(val: &Value) {
     out.flush().unwrap();
 }
 
-fn run_acp() {
+fn run_acp(acp_args: &[String]) {
     let stdin = io::stdin();
     let mut lines = stdin.lock().lines();
     let mut sessions: HashMap<String, Value> = HashMap::new();
@@ -215,6 +215,28 @@ fn run_acp() {
                     .and_then(|t| t.as_str())
                     .unwrap_or("")
                     .to_string();
+
+                if text == "__ARGS__" {
+                    send(&json!({
+                        "jsonrpc": "2.0",
+                        "method": "session/update",
+                        "params": {
+                            "sessionId": sid,
+                            "update": {
+                                "sessionUpdate": "agent_message_chunk",
+                                "content": { "type": "text", "text": acp_args.join(" ") }
+                            }
+                        }
+                    }));
+                    if let Some(id) = id {
+                        send(&json!({
+                            "jsonrpc": "2.0",
+                            "id": id,
+                            "result": { "stopReason": "end_turn" }
+                        }));
+                    }
+                    continue;
+                }
 
                 if text == "__AUTH__" {
                     if let Some(id) = id {
