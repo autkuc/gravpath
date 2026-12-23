@@ -1,0 +1,32 @@
+[package]
+name = "gravpath"
+version = "0.1.0"
+edition = "2024"
+description = "Stable headless Rust library and CLI wrapper for agy (Google Antigravity CLI)"
+
+[package.metadata.gravpath]
+target_agy = "1.6.2"
+
+[features]
+default = ["server", "cli"]
+server = ["dep:axum"]
+cli = ["dep:clap"]
+
+[[bin]]
+name = "gravpath"
+path = "src/main.rs"
+required-features = ["cli"]
+
+[dependencies]
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "process", "io-util", "sync", "time", "signal", "net"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+thiserror = "2"
+tokio-stream = "0.1"
+tempfile = "3"
+uuid = { version = "1", features = ["v4"] }
+axum = { version = "0.8", features = ["json", "tokio"], optional = true }
+clap = { version = "4", features = ["derive", "env"], optional = true }
+
+[dev-dependencies]
+tower = { version = "0.5", features = ["util"] }
