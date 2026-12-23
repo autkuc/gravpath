@@ -72,7 +72,10 @@ impl IntoResponse for ApiError {
 }
 
 pub fn router(backend: Arc<dyn Backend>, token: Option<String>) -> Router {
-    let state = AppState { backend, token };
+    let state = AppState {
+        backend,
+        token: token.filter(|t| !t.is_empty()),
+    };
 
     let v1 = Router::new()
         .route("/models", get(list_models))
@@ -89,6 +92,13 @@ pub fn router(backend: Arc<dyn Backend>, token: Option<String>) -> Router {
         .with_state(state)
 }
 
+fn ct_eq(a: &[u8], b: &[u8]) -> bool {
+    if a.len() != b.len() {
+        return false;
+    }
+    a.iter().zip(b).fold(0u8, |acc, (x, y)| acc | (x ^ y)) == 0
+}
+
 async fn bearer_auth(
     State(state): State<AppState>,
     req: Request,
@@ -101,7 +111,10 @@ async fn bearer_auth(
             .and_then(|v| v.to_str().ok())
             .and_then(|v| v.strip_prefix("Bearer "));
 
-        if supplied != Some(expected) {
+        let ok = supplied
+            .map(|s| ct_eq(s.as_bytes(), expected.as_bytes()))
+            .unwrap_or(false);
+        if !ok {
             return Err(ApiError::new(
                 StatusCode::UNAUTHORIZED,
                 "missing or invalid bearer token",
