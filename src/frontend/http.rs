@@ -19,6 +19,7 @@ use tokio::sync::mpsc;
 use tokio_stream::wrappers::ReceiverStream;
 use uuid::Uuid;
 
+use crate::transform::{self, ChatMessage};
 use crate::types::{
     Backend, Error, Event, SessionOpts, TARGET_AGY_VERSION, TurnRequest, TurnResult, VERSION,
 };
@@ -267,60 +268,6 @@ struct ChatCompletionRequest {
     response_format: Option<Value>,
 }
 
-#[derive(Debug, Deserialize)]
-struct ChatMessage {
-    role: String,
-    content: Value,
-}
-
-fn message_text(content: &Value) -> String {
-    match content {
-        Value::String(s) => s.clone(),
-        Value::Array(parts) => parts
-            .iter()
-            .filter_map(|p| {
-                if p.get("type").and_then(|t| t.as_str()) == Some("text") {
-                    p.get("text").and_then(|t| t.as_str())
-                } else {
-                    None
-                }
-            })
-            .collect::<Vec<_>>()
-            .join(""),
-        Value::Null => String::new(),
-        other => other.to_string(),
-    }
-}
-
-fn build_chat_prompt(messages: &[ChatMessage], reuse_session: bool) -> std::result::Result<String, ApiError> {
-    if messages.is_empty() {
-        return Err(ApiError::new(
-            StatusCode::BAD_REQUEST,
-            "messages must not be empty",
-        ));
-    }
-
-    if reuse_session {
-        let msg = messages
-            .iter()
-            .rev()
-            .find(|m| m.role == "user")
-            .unwrap_or(&messages[messages.len() - 1]);
-        return Ok(message_text(&msg.content));
-    }
-
-    if messages.len() == 1 && messages[0].role == "user" {
-        return Ok(message_text(&messages[0].content));
-    }
-
-    let folded = messages
-        .iter()
-        .map(|m| format!("{}: {}", m.role, message_text(&m.content)))
-        .collect::<Vec<_>>()
-        .join("\n\n");
-    Ok(folded)
-}
-
 fn unix_timestamp() -> u64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
@@ -340,7 +287,7 @@ async fn chat_completions(
         .filter(|s| !s.is_empty())
         .map(ToOwned::to_owned);
 
-    let prompt = build_chat_prompt(&req.messages, header_session.is_some())?;
+    let prompt = transform::messages_to_prompt(&req.messages, header_session.is_some())?;
 
     let schema = req
         .response_format

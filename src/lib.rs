@@ -1,9 +1,6 @@
-pub mod acp;
-pub mod agy;
-#[cfg(feature = "server")]
-pub mod http;
-pub mod proxy_acp;
-pub mod stdio;
+pub mod backend;
+pub mod frontend;
+pub mod transform;
 pub mod types;
 
 pub use types::*;
@@ -18,7 +15,7 @@ pub struct Client {
 
 impl Client {
     pub async fn connect(cfg: Config) -> Result<Self> {
-        let backend = acp::AcpBackend::connect(cfg).await?;
+        let backend = backend::acp::AcpBackend::connect(cfg).await?;
         Ok(Self {
             backend: Arc::new(backend),
         })

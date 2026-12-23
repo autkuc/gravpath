@@ -2,7 +2,7 @@ use gravpath::types::{
     Backend, BoxFuture, Error, Event, EventRx, ModelInfo, Result, SessionInfo, SessionOpts,
     TARGET_AGY_VERSION, TurnRequest, TurnResult, Usage, VERSION,
 };
-use gravpath::{proxy_acp, stdio};
+use gravpath::frontend::{acp as proxy_acp, stdio};
 use serde_json::{Value, json};
 use std::io::Cursor;
 use std::sync::Arc;

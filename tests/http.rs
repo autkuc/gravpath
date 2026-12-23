@@ -4,7 +4,7 @@ use std::sync::{Arc, Mutex};
 
 use axum::body::{Body, to_bytes};
 use axum::http::{Method, Request, StatusCode, header};
-use gravpath::http::router;
+use gravpath::frontend::http::router;
 use gravpath::types::{
     Backend, BoxFuture, Error, Event, EventRx, ModelInfo, Result, SessionInfo, SessionOpts,
     TARGET_AGY_VERSION, TurnRequest, TurnResult, Usage, VERSION,

@@ -195,7 +195,23 @@ async fn handle_message(
         "session/close" => handle_session_close(backend, params).await,
         "session/prompt" => handle_session_prompt(backend, &tx, params).await,
         "session/cancel" => handle_session_cancel(backend, params).await,
-        other => backend.acp_raw(other, params).await,
+        other => match crate::transform::dispatch(
+            backend.as_ref(),
+            crate::types::Mode::Acp,
+            None,
+            crate::transform::Incoming::AcpRaw {
+                method: other.to_string(),
+                params,
+            },
+        )
+        .await
+        {
+            Ok(crate::transform::RouteOutcome::Raw(v)) => Ok(v),
+            Ok(crate::transform::RouteOutcome::Stream(_)) => Err(Error::Protocol(
+                "unexpected stream for raw ACP request".into(),
+            )),
+            Err(e) => Err(e),
+        },
     };
 
     if let Some(req_id) = id {

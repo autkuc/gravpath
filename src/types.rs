@@ -105,7 +105,30 @@ pub enum Event {
     Raw { payload: Value },
 }
 
+/// Unified naming scheme for all frontends and CLI `--mode` values.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Mode {
+    Http,
+    Acp,
+    Stdio,
+}
+
+impl Mode {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Http => "http",
+            Self::Acp => "acp",
+            Self::Stdio => "stdio",
+        }
+    }
+}
+
 pub trait Backend: Send + Sync {
+    /// Whether this backend can handle raw ACP JSON-RPC passthrough directly.
+    fn supports_raw_acp(&self) -> bool {
+        true
+    }
     fn models(&self) -> BoxFuture<'_, Result<Vec<ModelInfo>>>;
     fn create_session(&self, opts: SessionOpts) -> BoxFuture<'_, Result<SessionInfo>>;
     fn resume_session(&self, id: &str, opts: SessionOpts) -> BoxFuture<'_, Result<SessionInfo>>;

@@ -3,7 +3,7 @@ mod lock;
 
 use clap::{Parser, Subcommand, ValueEnum};
 use gravpath::{
-    Client, Config, Error, Result, SessionOpts, TARGET_AGY_VERSION, TurnRequest, VERSION,
+    Client, Config, Error, Mode, Result, SessionOpts, TARGET_AGY_VERSION, TurnRequest, VERSION,
 };
 use serde_json::Value;
 use std::io::Read;
@@ -37,18 +37,19 @@ struct Cli {
 #[derive(Clone, Copy, ValueEnum)]
 enum StartMode {
     #[cfg(feature = "server")]
-    Serve,
+    #[value(alias = "serve")]
+    Http,
     Acp,
     Stdio,
 }
 
-impl StartMode {
-    fn as_str(self) -> &'static str {
-        match self {
+impl From<StartMode> for Mode {
+    fn from(m: StartMode) -> Self {
+        match m {
             #[cfg(feature = "server")]
-            Self::Serve => "serve",
-            Self::Acp => "acp",
-            Self::Stdio => "stdio",
+            StartMode::Http => Mode::Http,
+            StartMode::Acp => Mode::Acp,
+            StartMode::Stdio => Mode::Stdio,
         }
     }
 }
@@ -80,11 +81,11 @@ enum Commands {
         /// Mode to run
         #[arg(short, long, value_enum)]
         mode: StartMode,
-        /// HTTP listen address (used with --mode serve)
+        /// HTTP listen address (used with --mode http)
         #[cfg(feature = "server")]
         #[arg(short, long, env = "GRAVPATH_BIND", default_value = "127.0.0.1:4141")]
         bind: String,
-        /// Optional bearer token for /v1/* routes (used with --mode serve)
+        /// Optional bearer token for /v1/* routes (used with --mode http)
         #[cfg(feature = "server")]
         #[arg(long, env = "GRAVPATH_TOKEN")]
         token: Option<String>,
@@ -194,12 +195,13 @@ async fn run(cli: Cli) -> Result<()> {
             extra_args,
         } => {
             cfg.extra_args = extra_args;
+            let mode: Mode = mode.into();
             let _lock = lock::acquire_exclusive(mode.as_str())?;
             let client = Client::connect(cfg).await?;
             match mode {
                 #[cfg(feature = "server")]
-                StartMode::Serve => {
-                    let app = gravpath::http::router(client.backend(), token);
+                Mode::Http => {
+                    let app = gravpath::frontend::http::router(client.backend(), token);
                     let listener = tokio::net::TcpListener::bind(&bind).await?;
                     eprintln!("gravpath {VERSION} listening on http://{bind}");
                     axum::serve(listener, app)
@@ -207,8 +209,10 @@ async fn run(cli: Cli) -> Result<()> {
                         .await?;
                     Ok(())
                 }
-                StartMode::Acp => gravpath::proxy_acp::run(client.backend()).await,
-                StartMode::Stdio => gravpath::stdio::run(client.backend()).await,
+                #[cfg(not(feature = "server"))]
+                Mode::Http => Err(Error::Unsupported("server feature not enabled".into())),
+                Mode::Acp => gravpath::frontend::acp::run(client.backend()).await,
+                Mode::Stdio => gravpath::frontend::stdio::run(client.backend()).await,
             }
         }
     }

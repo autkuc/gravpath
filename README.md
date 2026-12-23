@@ -24,7 +24,7 @@ gravpath = { path = ".", default-features = false }
 
 ## CLI
 
-Two commands: `run` and `start --mode <serve|acp|stdio>`.
+Two commands: `run` and `start --mode <http|acp|stdio>` (`serve` is accepted as an alias for `http`).
 
 ```bash
 # Single-shot prompt (or pipe via stdin)
@@ -32,8 +32,8 @@ gravpath run "Explain this diff"
 cat diff.txt | gravpath run -m gemini-4-neon-high
 gravpath run --json --schema '{"type":"object"}' "Parse v1.2.3"
 
-# Start a persistent endpoint (only one `start` may run at a time; blocks `run` while active)
-gravpath start --mode serve -b 127.0.0.1:4141
+# Start a persistent frontend (only one `start` may run at a time; blocks `run` while active)
+gravpath start --mode http -b 127.0.0.1:4141
 gravpath start --mode acp
 gravpath start --mode stdio
 
@@ -43,7 +43,7 @@ gravpath --yolo start --mode acp -- --sandbox --add-dir /path/to/repo
 gravpath --dangerously-skip-permissions run "Run tests" -- --sandbox
 ```
 
-## HTTP Routes (`start --mode serve`)
+## HTTP Routes (`start --mode http`)
 
 Set `--token` or `GRAVPATH_TOKEN` to require `Authorization: Bearer <token>` on all `/v1/*` routes.
 
@@ -84,5 +84,7 @@ async fn main() -> gravpath::Result<()> {
 
 All `agy`-specific code is isolated to:
 - `src/types.rs` (`TARGET_AGY_VERSION`) & `Cargo.toml` (`[package.metadata.gravpath] target_agy`)
-- `src/agy.rs` & `src/acp.rs`
+- `src/backend/` (`agy.rs`, `acp.rs`)
+- `src/transform.rs` (routes frontend requests directly or transforms them into `TurnRequest`)
+- `src/frontend/` (`http.rs`, `acp.rs`, `stdio.rs`)
 - `src/help/*.rs`

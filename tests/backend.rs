@@ -1,5 +1,5 @@
-use gravpath::acp::AcpBackend;
-use gravpath::agy;
+use gravpath::backend::acp::AcpBackend;
+use gravpath::backend::agy;
 use gravpath::types::{Backend, Config, Error, Event, SessionOpts, TurnRequest};
 use serde_json::json;
 use std::collections::BTreeMap;
