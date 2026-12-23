@@ -1,23 +1,18 @@
+pub const ABOUT: &str = "Run a single prompt (reads stdin if omitted or \"-\")";
+
 pub const AFTER_HELP: &str = "\
-INPUT:
-  Pass PROMPT positionally, omit it to pipe from stdin, or pass `-` for stdin.
+BINARY LOOKUP:
+  --bin <PATH> -> AGY_BIN -> PATH -> ~/.local/bin/agy or %LOCALAPPDATA%\\agy\\bin\\agy.exe
 
-SCHEMA OUTPUT:
-  `--schema` accepts inline JSON or a path to a JSON schema file. The schema is
-  always written to a temporary file before invoking `agy -p --output-format json
-  --json-schema <path>` so quoting works identically on Linux, macOS, and Windows.
-
-COMMON AGY PASSTHROUGH FLAGS (after `--`):
-  --sandbox                 Run agy with terminal sandbox restrictions enabled
-  --add-dir <DIR>           Add an extra directory to the workspace (repeatable)
-  --agent <NAME>            Select a custom agent for the run
-  --disable-telemetry       Disable agy telemetry
+PASSTHROUGH (`-- <AGY_ARGS>...`):
+  Forwarded verbatim to `agy` (e.g. `--sandbox`, `--add-dir <DIR>`, `--agent <NAME>`).
 
 EXAMPLES:
   gravpath run \"Summarize this repo\"
   cat diff.txt | gravpath run -m gemini-4-neon-high
   gravpath run --json --schema '{\"type\":\"object\"}' \"Parse v1.2.3\"
-  gravpath --dangerously-skip-permissions run \"Run tests\" -- --sandbox
+  gravpath --yolo run \"Run tests\" -- --sandbox
 
-NOTE:
-  Refuses to run while `gravpath start` is active (shared/exclusive OS file lock).";
+LOCKING & EXIT CODES:
+  Blocked while `gravpath start` is running (override path via GRAVPATH_LOCK).
+  Exit codes: 0 ok, 1 runtime error, 2 invalid args/lock conflict, 3 missing agy/auth.";

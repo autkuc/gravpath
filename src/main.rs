@@ -14,7 +14,7 @@ use std::process::ExitCode;
 #[command(
     name = "gravpath",
     version = const_version(),
-    about = "Stable headless wrapper for agy (Google Antigravity CLI)",
+    about = help::root::ABOUT,
     after_help = help::root::AFTER_HELP
 )]
 struct Cli {
@@ -26,13 +26,9 @@ struct Cli {
     #[arg(long, global = true)]
     cwd: Option<PathBuf>,
 
-    /// Auto-approve all tool permission requests
+    /// Auto-approve all tool permission requests (alias: --yolo)
     #[arg(long = "dangerously-skip-permissions", alias = "yolo", global = true)]
     allow_all: bool,
-
-    /// Extra arguments passed straight through to agy (use after `--`)
-    #[arg(last = true, global = true)]
-    extra_args: Vec<String>,
 
     #[command(subcommand)]
     command: Commands,
@@ -59,21 +55,27 @@ impl StartMode {
 
 #[derive(Subcommand)]
 enum Commands {
-    /// Run a single prompt (reads stdin if omitted or "-")
-    #[command(after_help = help::run::AFTER_HELP)]
+    #[command(about = help::run::ABOUT, after_help = help::run::AFTER_HELP)]
     Run {
+        /// Prompt text (reads stdin if omitted or "-")
         prompt: Option<String>,
+        /// Model slug
         #[arg(short, long)]
         model: Option<String>,
+        /// Resume an existing session by ID
         #[arg(short, long)]
         session: Option<String>,
+        /// Print full TurnResult as JSON
         #[arg(long)]
         json: bool,
+        /// Inline JSON schema or path to schema file
         #[arg(long)]
         schema: Option<String>,
+        /// Extra arguments passed verbatim to agy (after `--`)
+        #[arg(last = true)]
+        extra_args: Vec<String>,
     },
-    /// Start a persistent gravpath mode (serve, acp, or stdio); only one may run at a time
-    #[command(after_help = help::start::AFTER_HELP)]
+    #[command(about = help::start::ABOUT, after_help = help::start::AFTER_HELP)]
     Start {
         /// Mode to run
         #[arg(short, long, value_enum)]
@@ -86,6 +88,9 @@ enum Commands {
         #[cfg(feature = "server")]
         #[arg(long, env = "GRAVPATH_TOKEN")]
         token: Option<String>,
+        /// Extra arguments passed verbatim to agy (after `--`)
+        #[arg(last = true)]
+        extra_args: Vec<String>,
     },
 }
 
@@ -122,11 +127,10 @@ async fn main() -> ExitCode {
 }
 
 async fn run(cli: Cli) -> Result<()> {
-    let cfg = Config {
+    let mut cfg = Config {
         binary: cli.bin,
         cwd: cli.cwd.clone(),
         allow_all: cli.allow_all,
-        extra_args: cli.extra_args,
         ..Default::default()
     };
 
@@ -137,7 +141,9 @@ async fn run(cli: Cli) -> Result<()> {
             session,
             json,
             schema,
+            extra_args,
         } => {
+            cfg.extra_args = extra_args;
             let _lock = lock::acquire_shared()?;
             let prompt_text = read_prompt(prompt)?;
             let schema_val = match schema {
@@ -185,7 +191,9 @@ async fn run(cli: Cli) -> Result<()> {
             bind,
             #[cfg(feature = "server")]
             token,
+            extra_args,
         } => {
+            cfg.extra_args = extra_args;
             let _lock = lock::acquire_exclusive(mode.as_str())?;
             let client = Client::connect(cfg).await?;
             match mode {
