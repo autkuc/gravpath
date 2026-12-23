@@ -207,7 +207,6 @@ async fn acp_session_stream_unknown_events_and_errors() {
 }
 
 #[tokio::test]
-#[ignore = "blocked by examples/mock_agy.rs __PERM__ stdin.lock() hang"]
 async fn acp_permission_allow_and_reject() {
     for (allow_all, expected) in [(true, "perm:allow_once"), (false, "perm:reject_once")] {
         let backend = AcpBackend::connect(mock_config(allow_all, BTreeMap::new()))

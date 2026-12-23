@@ -77,12 +77,13 @@ fn send(val: &Value) {
 
 fn run_acp() {
     let stdin = io::stdin();
+    let mut lines = stdin.lock().lines();
     let mut sessions: HashMap<String, Value> = HashMap::new();
     let mut counter: u64 = 1;
     let crash_on_prompt = std::env::var("MOCK_AGY_CRASH_ONCE").ok().as_deref() == Some("1");
     let crash_marker = std::env::var("MOCK_AGY_CRASH_MARKER").ok();
 
-    for line in stdin.lock().lines() {
+    while let Some(line) = lines.next() {
         let line = match line {
             Ok(l) => l,
             Err(_) => break,
@@ -254,7 +255,7 @@ fn run_acp() {
                         }
                     }));
                     // Read permission response from stdin
-                    if let Some(Ok(resp_line)) = stdin.lock().lines().next() {
+                    if let Some(Ok(resp_line)) = lines.next() {
                         let resp: Value = serde_json::from_str(&resp_line).unwrap_or(json!({}));
                         let outcome = resp
                             .pointer("/result/outcome/optionId")

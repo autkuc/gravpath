@@ -550,15 +550,15 @@ async fn handle_session_update(state: &ProcState, params: &Value) {
 }
 
 fn extract_usage(result: &Value) -> Usage {
-    if let Some(u) = result.pointer("/_meta/antigravity/turnUsage") {
-        if let Ok(parsed) = serde_json::from_value::<Usage>(u.clone()) {
-            return parsed;
-        }
+    if let Some(u) = result.pointer("/_meta/antigravity/turnUsage")
+        && let Ok(parsed) = serde_json::from_value::<Usage>(u.clone())
+    {
+        return parsed;
     }
-    if let Some(u) = result.get("usage") {
-        if let Ok(parsed) = serde_json::from_value::<Usage>(u.clone()) {
-            return parsed;
-        }
+    if let Some(u) = result.get("usage")
+        && let Ok(parsed) = serde_json::from_value::<Usage>(u.clone())
+    {
+        return parsed;
     }
     Usage::default()
 }

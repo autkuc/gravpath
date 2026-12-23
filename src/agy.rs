@@ -114,8 +114,7 @@ pub fn parse_models(raw: &str) -> Vec<ModelInfo> {
             .split('\r')
             .map(strip_ansi)
             .map(|s| s.trim().to_string())
-            .filter(|s| !s.is_empty())
-            .next_back();
+            .rfind(|s| !s.is_empty());
         let Some(clean) = segment else {
             continue;
         };
