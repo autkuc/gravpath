@@ -2,7 +2,7 @@ pub const ABOUT: &str = "Run a single prompt (reads stdin if omitted or \"-\")";
 
 pub const AFTER_HELP: &str = "\
 BINARY LOOKUP:
-  --bin <PATH> -> AGY_BIN -> PATH -> ~/.local/bin/agy or %LOCALAPPDATA%\\agy\\bin\\agy.exe
+  --bin <PATH> -> PATH -> ~/.local/bin/agy or %LOCALAPPDATA%\\agy\\bin\\agy.exe
 
 PASSTHROUGH (`-- <AGY_ARGS>...`):
   Forwarded verbatim to `agy` (e.g. `--sandbox`, `--add-dir <DIR>`, `--agent <NAME>`).

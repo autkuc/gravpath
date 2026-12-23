@@ -24,7 +24,7 @@ gravpath = { path = ".", default-features = false }
 
 ## CLI
 
-Two commands: `run` and `start --mode <http|acp|stdio>` (`serve` is accepted as an alias for `http`).
+Two commands: `run` and `start --mode <http|acp|stdio>`. No custom environment variables.
 
 ```bash
 # Single-shot prompt (or pipe via stdin)
@@ -45,7 +45,7 @@ gravpath --dangerously-skip-permissions run "Run tests" -- --sandbox
 
 ## HTTP Routes (`start --mode http`)
 
-Set `--token` or `GRAVPATH_TOKEN` to require `Authorization: Bearer <token>` on all `/v1/*` routes.
+Set `--token` to require `Authorization: Bearer <token>` on all `/v1/*` routes.
 
 | Method & Path | Purpose |
 |---|---|

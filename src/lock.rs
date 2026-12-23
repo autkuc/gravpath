@@ -1,29 +1,18 @@
 use gravpath::{Error, Result};
 use std::fs::{File, OpenOptions, TryLockError};
 use std::io::{Read, Seek, SeekFrom, Write};
-use std::path::PathBuf;
 
 pub struct InstanceLock {
     _file: File,
 }
 
-fn lock_path() -> PathBuf {
-    if let Ok(custom) = std::env::var("GRAVPATH_LOCK")
-        && !custom.is_empty()
-    {
-        return PathBuf::from(custom);
-    }
-    std::env::temp_dir().join("gravpath.lock")
-}
-
 fn open_lock_file() -> Result<File> {
-    let path = lock_path();
     OpenOptions::new()
         .create(true)
         .truncate(false)
         .read(true)
         .write(true)
-        .open(path)
+        .open(std::env::temp_dir().join("gravpath.lock"))
         .map_err(Error::Io)
 }
 
@@ -50,27 +39,23 @@ pub fn acquire_exclusive(mode: &str) -> Result<InstanceLock> {
             let _ = file.flush();
             Ok(InstanceLock { _file: file })
         }
-        Err(TryLockError::WouldBlock) => {
-            let holder = read_holder(&mut file);
-            Err(Error::InvalidRequest(format!(
-                "gravpath is already running ({holder})"
-            )))
-        }
+        Err(TryLockError::WouldBlock) => Err(Error::InvalidRequest(format!(
+            "gravpath is already running ({})",
+            read_holder(&mut file)
+        ))),
         Err(TryLockError::Error(e)) => Err(Error::Io(e)),
     }
 }
 
-/// Shared lock for `gravpath run` — blocked while `gravpath start` holds an exclusive lock.
+/// Shared lock for `gravpath run` — blocked while `gravpath start` holds the lock.
 pub fn acquire_shared() -> Result<InstanceLock> {
     let mut file = open_lock_file()?;
     match file.try_lock_shared() {
         Ok(()) => Ok(InstanceLock { _file: file }),
-        Err(TryLockError::WouldBlock) => {
-            let holder = read_holder(&mut file);
-            Err(Error::InvalidRequest(format!(
-                "cannot run while gravpath server is active ({holder})"
-            )))
-        }
+        Err(TryLockError::WouldBlock) => Err(Error::InvalidRequest(format!(
+            "cannot run while gravpath server is active ({})",
+            read_holder(&mut file)
+        ))),
         Err(TryLockError::Error(e)) => Err(Error::Io(e)),
     }
 }

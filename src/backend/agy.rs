@@ -40,24 +40,15 @@ pub fn clean_path(p: &Path) -> PathBuf {
     }
 }
 
-/// Resolve the `agy` binary path:
-/// `explicit` -> `AGY_BIN` env -> `PATH` -> `~/.local/bin/agy` (Unix) or `%LOCALAPPDATA%\agy\bin\agy.exe` (Windows).
+/// Resolve `agy`: explicit path -> `PATH` -> OS default install location.
 pub fn find_binary(explicit: Option<&Path>) -> Result<PathBuf> {
     if let Some(p) = explicit {
         let cleaned = clean_path(p);
-        if cleaned.is_file() {
-            return Ok(cleaned);
-        }
-        return Err(Error::BinaryNotFound);
-    }
-
-    if let Some(env_bin) = std::env::var_os("AGY_BIN")
-        && !env_bin.is_empty()
-    {
-        let p = clean_path(Path::new(&env_bin));
-        if p.is_file() {
-            return Ok(p);
-        }
+        return if cleaned.is_file() {
+            Ok(cleaned)
+        } else {
+            Err(Error::BinaryNotFound)
+        };
     }
 
     let names: &[&str] = if cfg!(windows) {

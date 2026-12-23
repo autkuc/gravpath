@@ -83,9 +83,9 @@ fn print_start_help() {
         "{}\n\n\
          Usage: gravpath start [OPTIONS] --mode <MODE> [-- <EXTRA_ARGS>...]\n\n\
          Options:\n  \
-           -m, --mode <MODE>               Mode: http (alias: serve), acp, stdio\n  \
-           -b, --bind <BIND>               HTTP bind address [env: GRAVPATH_BIND] [default: 127.0.0.1:4141]\n  \
-               --token <TOKEN>             Bearer token for /v1/* [env: GRAVPATH_TOKEN]\n  \
+           -m, --mode <MODE>               Mode: http, acp, stdio\n  \
+           -b, --bind <BIND>               HTTP bind address [default: 127.0.0.1:4141]\n  \
+               --token <TOKEN>             Bearer token for /v1/*\n  \
                --bin <BIN>                 Path to the agy binary\n  \
                --cwd <CWD>                 Default working directory for sessions\n  \
                --dangerously-skip-permissions  Auto-approve all permissions (alias: --yolo)\n  \
@@ -98,7 +98,7 @@ fn print_start_help() {
 
 fn parse_mode(s: &str) -> Result<Mode> {
     match s {
-        "http" | "serve" => Ok(Mode::Http),
+        "http" => Ok(Mode::Http),
         "acp" => Ok(Mode::Acp),
         "stdio" => Ok(Mode::Stdio),
         _ => Err(Error::InvalidRequest(format!(
@@ -129,14 +129,9 @@ fn parse_args() -> Result<Option<Cli>> {
 
     let mut mode: Option<Mode> = None;
     #[cfg(feature = "server")]
-    let mut bind = std::env::var("GRAVPATH_BIND")
-        .ok()
-        .filter(|s| !s.is_empty())
-        .unwrap_or_else(|| "127.0.0.1:4141".into());
+    let mut bind = "127.0.0.1:4141".to_string();
     #[cfg(feature = "server")]
-    let mut token = std::env::var("GRAVPATH_TOKEN")
-        .ok()
-        .filter(|s| !s.is_empty());
+    let mut token: Option<String> = None;
 
     while let Some(arg) = iter.next() {
         if arg == "--" {
