@@ -27,6 +27,7 @@ enum Command {
     },
     Start {
         mode: Mode,
+        model: Option<String>,
         #[cfg(feature = "server")]
         bind: String,
         #[cfg(feature = "server")]
@@ -84,6 +85,7 @@ fn print_start_help() {
          Usage: gravpath start [OPTIONS] --mode <MODE> [-- <EXTRA_ARGS>...]\n\n\
          Options:\n  \
            -m, --mode <MODE>               Mode: http, acp, stdio\n  \
+               --model <MODEL>             Default model slug for sessions\n  \
            -b, --bind <BIND>               HTTP bind address [default: 127.0.0.1:4141]\n  \
                --token <TOKEN>             Bearer token for /v1/*\n  \
                --bin <BIN>                 Path to the agy binary\n  \
@@ -172,6 +174,7 @@ fn parse_args() -> Result<Option<Cli>> {
             },
             _ if subcmd.as_deref() == Some("start") => match arg.as_str() {
                 "-m" | "--mode" => mode = Some(parse_mode(&next_val(&mut iter, "--mode")?)?),
+                "--model" => model = Some(next_val(&mut iter, "--model")?),
                 #[cfg(feature = "server")]
                 "-b" | "--bind" => bind = next_val(&mut iter, "--bind")?,
                 #[cfg(feature = "server")]
@@ -194,6 +197,7 @@ fn parse_args() -> Result<Option<Cli>> {
         },
         Some("start") => Command::Start {
             mode: mode.ok_or_else(|| Error::InvalidRequest("missing --mode <http|acp|stdio>".into()))?,
+            model,
             #[cfg(feature = "server")]
             bind,
             #[cfg(feature = "server")]
@@ -298,12 +302,14 @@ async fn run(cli: Cli) -> Result<()> {
         }
         Command::Start {
             mode,
+            model,
             #[cfg(feature = "server")]
             bind,
             #[cfg(feature = "server")]
             token,
         } => {
             let _lock = lock::acquire_exclusive(mode.as_str())?;
+            let cfg = Config { model, ..cfg };
             let client = Client::connect(cfg).await?;
             match mode {
                 #[cfg(feature = "server")]

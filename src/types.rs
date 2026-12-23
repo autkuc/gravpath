@@ -62,6 +62,7 @@ impl From<std::io::Error> for Error {
 pub struct Config {
     pub binary: Option<PathBuf>,
     pub cwd: Option<PathBuf>,
+    pub model: Option<String>,
     pub allow_all: bool,
     pub extra_args: Vec<String>,
     pub env: BTreeMap<String, String>,

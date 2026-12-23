@@ -584,19 +584,20 @@ impl Backend for AcpBackend {
             if let Some(dir) = &cwd {
                 params["cwd"] = json!(dir.to_string_lossy());
             }
-            if let Some(model) = &opts.model {
-                params["model"] = json!(model);
+            let model = opts.model.or_else(|| self.inner.cfg.model.clone());
+            if let Some(m) = &model {
+                params["model"] = json!(m);
             }
 
             let val = self.rpc("session/new", params).await?;
             let parsed: SessionIdResult = serde_json::from_value(val)
                 .map_err(|e| Error::Protocol(format!("invalid session/new response: {e}")))?;
 
-            if let Some(model) = &opts.model {
+            if let Some(m) = &model {
                 let _ = self
                     .rpc(
                         "session/set_model",
-                        json!({ "sessionId": parsed.session_id, "modelId": model }),
+                        json!({ "sessionId": parsed.session_id, "modelId": m }),
                     )
                     .await;
             }
@@ -612,7 +613,7 @@ impl Backend for AcpBackend {
             Ok(SessionInfo {
                 id: parsed.session_id,
                 cwd,
-                model: opts.model,
+                model,
                 title: None,
             })
         })
@@ -634,11 +635,12 @@ impl Backend for AcpBackend {
             let parsed: SessionIdResult = serde_json::from_value(val)
                 .map_err(|e| Error::Protocol(format!("invalid session/resume response: {e}")))?;
 
-            if let Some(model) = &opts.model {
+            let model = opts.model.or_else(|| self.inner.cfg.model.clone());
+            if let Some(m) = &model {
                 let _ = self
                     .rpc(
                         "session/set_model",
-                        json!({ "sessionId": parsed.session_id, "modelId": model }),
+                        json!({ "sessionId": parsed.session_id, "modelId": m }),
                     )
                     .await;
             }
@@ -654,7 +656,7 @@ impl Backend for AcpBackend {
             Ok(SessionInfo {
                 id: parsed.session_id,
                 cwd,
-                model: opts.model,
+                model,
                 title: None,
             })
         })
@@ -690,6 +692,11 @@ impl Backend for AcpBackend {
         let session_id = session_id.to_string();
         Box::pin(async move {
             let (tx, rx) = mpsc::channel(256);
+
+            let mut req = req;
+            if req.model.is_none() {
+                req.model = self.inner.cfg.model.clone();
+            }
 
             if req.schema.is_some() {
                 let bin = self.inner.bin.clone();

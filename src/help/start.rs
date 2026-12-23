@@ -12,7 +12,7 @@ PASSTHROUGH (`-- <AGY_ARGS>...`):
 
 EXAMPLES:
   gravpath start --mode http
-  gravpath start --mode http -b 127.0.0.1:8080 --token secret -- --sandbox
+  gravpath start --mode http --model gemini-4-neon-high -b 127.0.0.1:8080 --token secret
   gravpath --yolo start --mode acp -- --sandbox --add-dir /path/to/repo
   gravpath start --mode stdio
 
