@@ -14,7 +14,6 @@ Requires Rust with edition 2024 support, plus `agy` installed and signed in on y
 cargo build --release
 ```
 
-The compiled binary will be at `target/release/gravpath`.
 
 ## Usage
 
@@ -42,7 +41,7 @@ If you want `agy` to run tools without stopping for confirmation, pass `--yolo` 
 gravpath --yolo start --mode acp -- --sandbox --add-dir /path/to/repo
 ```
 
-In `http` mode, `--token` puts bearer auth in front of `/v1/*` (`/v1/chat/completions`, `/v1/models`, `/v1/sessions`, `/v1/run`), while `/health` stays open. Run `gravpath run --help` or `gravpath start --help` for the full flag list.
+In `http` mode, `--token` puts bearer auth in front of `/v1/*` (`/v1/chat/completions`, `/v1/models`, `/v1/sessions`, `/v1/run`).
 
 ## Using as a crate
 

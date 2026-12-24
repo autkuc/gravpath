@@ -47,7 +47,6 @@ pub fn acquire_exclusive(mode: &str) -> Result<InstanceLock> {
     }
 }
 
-/// Shared lock for `gravpath run` — blocked while `gravpath start` holds the lock.
 pub fn acquire_shared() -> Result<InstanceLock> {
     let mut file = open_lock_file()?;
     match file.try_lock_shared() {
