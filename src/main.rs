@@ -1,4 +1,8 @@
-mod help;
+mod help {
+    pub mod root;
+    pub mod run;
+    pub mod start;
+}
 mod lock;
 
 use gravpath::{
