@@ -16,10 +16,10 @@ cargo build --release
 ./target/release/gravpath --version
 ```
 
-Library-only dependency (without HTTP server or CLI):
+Select only the frontends you need (`acp`, `http`, `stdio`; all enabled by default):
 
 ```toml
-gravpath = { path = ".", default-features = false }
+gravpath = { path = ".", default-features = false, features = ["acp"] }
 ```
 
 ## CLI
@@ -33,7 +33,7 @@ cat diff.txt | gravpath run -m gemini-4-neon-high
 gravpath run --json --schema '{"type":"object"}' "Parse v1.2.3"
 
 # Start a persistent frontend (only one `start` may run at a time; blocks `run` while active)
-gravpath start --mode http -b 127.0.0.1:4141
+gravpath start --mode http --model gemini-4-neon-high -b 127.0.0.1:4141
 gravpath start --mode acp
 gravpath start --mode stdio
 

@@ -139,12 +139,25 @@ fn parse_args() -> Result<Option<Cli>> {
     #[cfg(feature = "http")]
     let mut token: Option<String> = None;
 
-    while let Some(arg) = iter.next() {
-        if arg == "--" {
+    while let Some(raw_arg) = iter.next() {
+        if raw_arg == "--" {
             extra_args.extend(iter);
             break;
         }
-        match arg.as_str() {
+        let (arg, inline_val) = match raw_arg.strip_prefix("--").and_then(|s| s.split_once('=')) {
+            Some(_) => {
+                let idx = raw_arg.find('=').unwrap();
+                (&raw_arg[..idx], Some(raw_arg[idx + 1..].to_string()))
+            }
+            None => (raw_arg.as_str(), None),
+        };
+        let mut take_val = |flag: &str| -> Result<String> {
+            match inline_val.clone() {
+                Some(v) => Ok(v),
+                None => next_val(&mut iter, flag),
+            }
+        };
+        match arg {
             "-h" | "--help" => {
                 match subcmd.as_deref() {
                     Some("run") => print_run_help(),
@@ -157,32 +170,32 @@ fn parse_args() -> Result<Option<Cli>> {
                 println!("{}", version_string());
                 return Ok(None);
             }
-            "--bin" => bin = Some(PathBuf::from(next_val(&mut iter, "--bin")?)),
-            "--cwd" => cwd = Some(PathBuf::from(next_val(&mut iter, "--cwd")?)),
+            "--bin" => bin = Some(PathBuf::from(take_val("--bin")?)),
+            "--cwd" => cwd = Some(PathBuf::from(take_val("--cwd")?)),
             "--dangerously-skip-permissions" | "--yolo" => allow_all = true,
-            _ if subcmd.is_none() => match arg.as_str() {
-                "run" | "start" => subcmd = Some(arg),
+            _ if subcmd.is_none() => match arg {
+                "run" | "start" => subcmd = Some(raw_arg),
                 other => {
                     return Err(Error::InvalidRequest(format!("unknown command `{other}`")));
                 }
             },
-            _ if subcmd.as_deref() == Some("run") => match arg.as_str() {
-                "-m" | "--model" => model = Some(next_val(&mut iter, "--model")?),
-                "-s" | "--session" => session = Some(next_val(&mut iter, "--session")?),
+            _ if subcmd.as_deref() == Some("run") => match arg {
+                "-m" | "--model" => model = Some(take_val("--model")?),
+                "-s" | "--session" => session = Some(take_val("--session")?),
                 "--json" => json = true,
-                "--schema" => schema = Some(next_val(&mut iter, "--schema")?),
+                "--schema" => schema = Some(take_val("--schema")?),
                 other if other.starts_with('-') && other != "-" => {
                     return Err(Error::InvalidRequest(format!("unknown flag `{other}`")));
                 }
-                _ => prompt = Some(arg),
+                _ => prompt = Some(raw_arg),
             },
-            _ if subcmd.as_deref() == Some("start") => match arg.as_str() {
-                "-m" | "--mode" => mode = Some(parse_mode(&next_val(&mut iter, "--mode")?)?),
-                "--model" => model = Some(next_val(&mut iter, "--model")?),
+            _ if subcmd.as_deref() == Some("start") => match arg {
+                "-m" | "--mode" => mode = Some(parse_mode(&take_val("--mode")?)?),
+                "--model" => model = Some(take_val("--model")?),
                 #[cfg(feature = "http")]
-                "-b" | "--bind" => bind = next_val(&mut iter, "--bind")?,
+                "-b" | "--bind" => bind = take_val("--bind")?,
                 #[cfg(feature = "http")]
-                "--token" => token = Some(next_val(&mut iter, "--token")?),
+                "--token" => token = Some(take_val("--token")?),
                 other => {
                     return Err(Error::InvalidRequest(format!("unknown flag `{other}`")));
                 }
@@ -312,30 +325,51 @@ async fn run(cli: Cli) -> Result<()> {
             #[cfg(feature = "http")]
             token,
         } => {
+            let enabled = match mode {
+                Mode::Http => cfg!(feature = "http"),
+                Mode::Acp => cfg!(feature = "acp"),
+                Mode::Stdio => cfg!(feature = "stdio"),
+            };
+            if !enabled {
+                return Err(Error::Unsupported(format!(
+                    "{} feature not enabled",
+                    mode.as_str()
+                )));
+            }
             let _lock = lock::acquire_exclusive(mode.as_str())?;
             let cfg = Config { model, ..cfg };
-            let client = Client::connect(cfg).await?;
             match mode {
                 #[cfg(feature = "http")]
                 Mode::Http => {
-                    let app = gravpath::frontend::http::router(client.backend(), token);
                     let listener = tokio::net::TcpListener::bind(&bind).await?;
+                    if token.as_deref().unwrap_or("").is_empty()
+                        && let Ok(addr) = listener.local_addr()
+                        && !addr.ip().is_loopback()
+                    {
+                        eprintln!(
+                            "gravpath: warning: listening on non-loopback address {addr} without --token"
+                        );
+                    }
+                    let client = Client::connect(cfg).await?;
+                    let app = gravpath::frontend::http::router(client.backend(), token);
                     eprintln!("gravpath {VERSION} listening on http://{bind}");
                     axum::serve(listener, app)
                         .with_graceful_shutdown(shutdown_signal())
                         .await?;
                     Ok(())
                 }
-                #[cfg(not(feature = "http"))]
-                Mode::Http => Err(Error::Unsupported("http feature not enabled".into())),
                 #[cfg(feature = "acp")]
-                Mode::Acp => gravpath::frontend::acp::run(client.backend()).await,
-                #[cfg(not(feature = "acp"))]
-                Mode::Acp => Err(Error::Unsupported("acp feature not enabled".into())),
+                Mode::Acp => {
+                    let client = Client::connect(cfg).await?;
+                    gravpath::frontend::acp::run(client.backend()).await
+                }
                 #[cfg(feature = "stdio")]
-                Mode::Stdio => gravpath::frontend::stdio::run(client.backend()).await,
-                #[cfg(not(feature = "stdio"))]
-                Mode::Stdio => Err(Error::Unsupported("stdio feature not enabled".into())),
+                Mode::Stdio => {
+                    let client = Client::connect(cfg).await?;
+                    gravpath::frontend::stdio::run(client.backend()).await
+                }
+                #[allow(unreachable_patterns)]
+                _ => unreachable!(),
             }
         }
     }

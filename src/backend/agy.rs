@@ -14,10 +14,19 @@ struct TempFile(PathBuf);
 
 impl TempFile {
     fn create(bytes: &[u8]) -> Result<Self> {
+        use std::io::Write;
         let seq = SCHEMA_SEQ.fetch_add(1, Ordering::Relaxed);
         let path = std::env::temp_dir()
             .join(format!("gravpath-schema-{}-{seq}.json", std::process::id()));
-        std::fs::write(&path, bytes)?;
+        let mut opts = std::fs::OpenOptions::new();
+        opts.write(true).create_new(true);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::OpenOptionsExt;
+            opts.mode(0o600);
+        }
+        let mut file = opts.open(&path)?;
+        file.write_all(bytes)?;
         Ok(Self(path))
     }
 }
