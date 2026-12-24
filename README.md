@@ -4,56 +4,49 @@
 
 # gravpath
 
-Stable headless bridge for `agy` (Google Antigravity CLI), exposed as a Rust library and CLI over HTTP, ACP, and stdio.
+Headless wrapper around `agy` (Google Antigravity CLI). Works as a Rust library or a standalone CLI over HTTP, ACP, or stdio.
 
 Targets `agy 1.6.2` on Linux, macOS, and Windows.
 
 ## Build
 
-Requires a Rust toolchain with edition 2024 support.
+Needs a Rust toolchain (edition 2024).
 
 ```bash
 cargo build --release
-./target/release/gravpath --version
 ```
 
-The binary is in `target/release/gravpath`.
+Binary lands at `target/release/gravpath`.
 
 ## Usage
 
-`gravpath` has two commands: `run` for one-shot prompts and `start` for a long-running frontend (`http`, `acp`, or `stdio`).
+Two commands: `run` for a single prompt, `start` for a long-running frontend (`http`, `acp`, or `stdio`).
 
 ```bash
-# One-shot prompt (or pipe from stdin)
 gravpath run "Explain this diff"
 cat diff.txt | gravpath run -m gemini-4-neon-high
 gravpath run --json --schema '{"type":"object"}' "Parse v1.2.3"
 
-# Start a frontend (only one runs at a time; blocks `run` while active)
 gravpath start --mode http -b 127.0.0.1:4141
 gravpath start --mode acp
 gravpath start --mode stdio
 ```
 
-Pass `--dangerously-skip-permissions` (or `--yolo`) to auto-approve tool calls, and put extra `agy` flags after `--`:
+Only one `start` runs at a time, and `run` refuses while `start` is active.
+
+Use `--yolo` (or `--dangerously-skip-permissions`) to auto-approve tool calls. Anything after `--` goes straight to `agy`:
 
 ```bash
 gravpath --yolo start --mode acp -- --sandbox --add-dir /path/to/repo
 ```
 
-In `http` mode, pass `--token <SECRET>` to require `Authorization: Bearer <SECRET>` on `/v1/*`:
+In `http` mode, `--token <SECRET>` protects `/v1/*` with bearer auth. Endpoints: `/health`, `/v1/models`, `/v1/sessions`, `/v1/run`, `/v1/chat/completions`.
 
-- `GET /health`
-- `GET /v1/models`
-- `POST /v1/sessions`, `GET /v1/sessions`, `DELETE /v1/sessions/{id}`, `POST /v1/sessions/{id}/cancel`
-- `POST /v1/run` (sync or SSE with `stream: true`)
-- `POST /v1/chat/completions` (OpenAI-compatible, sync or SSE, optional `x-session-id` header)
-
-Run `gravpath run --help` or `gravpath start --help` for full flags.
+See `gravpath run --help` and `gravpath start --help` for the rest.
 
 ## Library
 
-Enable only the frontends you want (`acp`, `http`, `stdio`; all enabled by default):
+Pick the frontends you want (`acp`, `http`, `stdio`; all on by default):
 
 ```toml
 gravpath = { path = ".", default-features = false, features = ["acp"] }
@@ -62,16 +55,12 @@ gravpath = { path = ".", default-features = false, features = ["acp"] }
 ```rust
 use gravpath::{Client, Config, TurnRequest};
 
-#[tokio::main]
-async fn main() -> gravpath::Result<()> {
-    let client = Client::connect(Config::default()).await?;
-    let res = client.run(TurnRequest {
-        prompt: "Reply with ok".into(),
-        ..Default::default()
-    }).await?;
-    println!("{}", res.text);
-    Ok(())
-}
+let client = Client::connect(Config::default()).await?;
+let res = client.run(TurnRequest {
+    prompt: "Reply with ok".into(),
+    ..Default::default()
+}).await?;
+println!("{}", res.text);
 ```
 
 ## License
