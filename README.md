@@ -1,66 +1,74 @@
 <p align="center">
-  <img src="assets/gravpath.svg" alt="gravpath" width="340" />
+  <img src="assets/gravpath.svg" alt="gravpath" width="320" />
 </p>
 
-# gravpath
+`agy` (the Google Antigravity CLI) moves fast, and scripting directly against it gets brittle across updates. `gravpath` wraps your local `agy` binary and exposes a steady interface you can talk to over HTTP (including `/v1/chat/completions`), ACP, stdio, or directly as a Rust crate.
 
-Headless wrapper around `agy` (Google Antigravity CLI). Works as a Rust library or a standalone CLI over HTTP, ACP, or stdio.
-
-Targets `agy 1.6.2` on Linux, macOS, and Windows.
+Currently tracks `agy 1.6.2` across Linux, macOS, and Windows.
 
 ## Build
 
-Needs a Rust toolchain (edition 2024).
+Requires Rust with edition 2024 support, plus `agy` installed and signed in on your machine.
 
 ```bash
 cargo build --release
 ```
 
-Binary lands at `target/release/gravpath`.
+The compiled binary will be at `target/release/gravpath`.
 
 ## Usage
 
-Two commands: `run` for a single prompt, `start` for a long-running frontend (`http`, `acp`, or `stdio`).
+For one-off prompts, use `run` (either pass a prompt string or pipe into stdin):
 
 ```bash
-gravpath run "Explain this diff"
-cat diff.txt | gravpath run -m gemini-4-neon-high
+gravpath run "Explain what changed in the last commit"
+git diff | gravpath run -m gemini-4-neon-high
 gravpath run --json --schema '{"type":"object"}' "Parse v1.2.3"
+```
 
-gravpath start --mode http -b 127.0.0.1:4141
+To keep a server or pipe open, use `start` with `--mode` set to `http`, `acp`, or `stdio`:
+
+```bash
+gravpath start --mode http -b 127.0.0.1:4141 --token my-secret
 gravpath start --mode acp
 gravpath start --mode stdio
 ```
 
-Only one `start` runs at a time, and `run` refuses while `start` is active.
+Only one `start` process is allowed at a time, and `gravpath run` won't run while a server is up.
 
-Use `--yolo` (or `--dangerously-skip-permissions`) to auto-approve tool calls. Anything after `--` goes straight to `agy`:
+If you want `agy` to run tools without stopping for confirmation, pass `--yolo` (or `--dangerously-skip-permissions`). Any flags placed after `--` are forwarded as-is to `agy`:
 
 ```bash
 gravpath --yolo start --mode acp -- --sandbox --add-dir /path/to/repo
 ```
 
-In `http` mode, `--token <SECRET>` protects `/v1/*` with bearer auth. Endpoints: `/health`, `/v1/models`, `/v1/sessions`, `/v1/run`, `/v1/chat/completions`.
+In `http` mode, `--token` puts bearer auth in front of `/v1/*` (`/v1/chat/completions`, `/v1/models`, `/v1/sessions`, `/v1/run`), while `/health` stays open. Run `gravpath run --help` or `gravpath start --help` for the full flag list.
 
-See `gravpath run --help` and `gravpath start --help` for the rest.
+## Using as a crate
 
-## Library
-
-Pick the frontends you want (`acp`, `http`, `stdio`; all on by default):
+All three frontends (`acp`, `http`, `stdio`) are enabled by default. If you only want the Rust client without pulling in `axum`, turn default features off:
 
 ```toml
-gravpath = { path = ".", default-features = false, features = ["acp"] }
+[dependencies]
+gravpath = { git = "https://github.com/autkuc/gravpath", default-features = false }
 ```
 
 ```rust
 use gravpath::{Client, Config, TurnRequest};
 
-let client = Client::connect(Config::default()).await?;
-let res = client.run(TurnRequest {
-    prompt: "Reply with ok".into(),
-    ..Default::default()
-}).await?;
-println!("{}", res.text);
+#[tokio::main]
+async fn main() -> gravpath::Result<()> {
+    let client = Client::connect(Config::default()).await?;
+    let reply = client
+        .run(TurnRequest {
+            prompt: "Summarize src/lib.rs in two sentences.".into(),
+            ..Default::default()
+        })
+        .await?;
+
+    println!("{}", reply.text);
+    Ok(())
+}
 ```
 
 ## License
