@@ -4,73 +4,67 @@
 
 # gravpath
 
-Cross-platform (Linux, macOS, Windows) Rust library and standalone CLI that wraps the `agy` (Google Antigravity CLI) binary and serves it over four stable headless interfaces: **Rust library**, **REST + OpenAI-compatible HTTP**, **ACP stdio proxy**, and **NDJSON stdio channel**.
+Stable headless bridge for `agy` (Google Antigravity CLI), exposed as a Rust library and CLI over HTTP, ACP, and stdio.
 
-- **Target `agy` version:** `1.6.2` (`gravpath::TARGET_AGY_VERSION`, mirrored in `Cargo.toml`)
-- **Zero `unsafe`**, no shell wrappers, no config files, no TUI.
+Targets `agy 1.6.2` on Linux, macOS, and Windows.
 
 ## Build
+
+Requires a Rust toolchain with edition 2024 support.
 
 ```bash
 cargo build --release
 ./target/release/gravpath --version
 ```
 
-Select only the frontends you need (`acp`, `http`, `stdio`; all enabled by default):
+The binary is in `target/release/gravpath`.
 
-```toml
-gravpath = { path = ".", default-features = false, features = ["acp"] }
-```
+## Usage
 
-## CLI
-
-Two commands: `run` and `start --mode <http|acp|stdio>`. No custom environment variables.
+`gravpath` has two commands: `run` for one-shot prompts and `start` for a long-running frontend (`http`, `acp`, or `stdio`).
 
 ```bash
-# Single-shot prompt (or pipe via stdin)
+# One-shot prompt (or pipe from stdin)
 gravpath run "Explain this diff"
 cat diff.txt | gravpath run -m gemini-4-neon-high
 gravpath run --json --schema '{"type":"object"}' "Parse v1.2.3"
 
-# Start a persistent frontend (only one `start` may run at a time; blocks `run` while active)
-gravpath start --mode http --model gemini-4-neon-high -b 127.0.0.1:4141
+# Start a frontend (only one runs at a time; blocks `run` while active)
+gravpath start --mode http -b 127.0.0.1:4141
 gravpath start --mode acp
 gravpath start --mode stdio
-
-# Auto-approve tool permissions (--dangerously-skip-permissions or --yolo)
-# Pass extra flags straight through to `agy` after `--`
-gravpath --yolo start --mode acp -- --sandbox --add-dir /path/to/repo
-gravpath --dangerously-skip-permissions run "Run tests" -- --sandbox
 ```
 
-## HTTP Routes (`start --mode http`)
+Pass `--dangerously-skip-permissions` (or `--yolo`) to auto-approve tool calls, and put extra `agy` flags after `--`:
 
-Set `--token` to require `Authorization: Bearer <token>` on all `/v1/*` routes.
+```bash
+gravpath --yolo start --mode acp -- --sandbox --add-dir /path/to/repo
+```
 
-| Method & Path | Purpose |
-|---|---|
-| `GET /health` | Instant `{"ok":true,"version","target_agy_version"}` |
-| `GET /v1/models` | OpenAI-compatible model list |
-| `POST /v1/sessions` | Create session (`SessionOpts`) |
-| `GET /v1/sessions` | List sessions |
-| `DELETE /v1/sessions/{id}` | Close session |
-| `POST /v1/sessions/{id}/cancel` | Cancel in-flight turn |
-| `POST /v1/run` | One-shot or session turn (`stream: true` for SSE) |
-| `POST /v1/chat/completions` | OpenAI Chat Completions (sync & SSE, `response_format` schema, optional `x-session-id`) |
+In `http` mode, pass `--token <SECRET>` to require `Authorization: Bearer <SECRET>` on `/v1/*`:
 
-## Rust Library
+- `GET /health`
+- `GET /v1/models`
+- `POST /v1/sessions`, `GET /v1/sessions`, `DELETE /v1/sessions/{id}`, `POST /v1/sessions/{id}/cancel`
+- `POST /v1/run` (sync or SSE with `stream: true`)
+- `POST /v1/chat/completions` (OpenAI-compatible, sync or SSE, optional `x-session-id` header)
+
+Run `gravpath run --help` or `gravpath start --help` for full flags.
+
+## Library
+
+Enable only the frontends you want (`acp`, `http`, `stdio`; all enabled by default):
+
+```toml
+gravpath = { path = ".", default-features = false, features = ["acp"] }
+```
 
 ```rust
 use gravpath::{Client, Config, TurnRequest};
 
 #[tokio::main]
 async fn main() -> gravpath::Result<()> {
-    let client = Client::connect(Config {
-        allow_all: false,
-        extra_args: vec!["--sandbox".into()],
-        ..Default::default()
-    }).await?;
-
+    let client = Client::connect(Config::default()).await?;
     let res = client.run(TurnRequest {
         prompt: "Reply with ok".into(),
         ..Default::default()
@@ -80,11 +74,8 @@ async fn main() -> gravpath::Result<()> {
 }
 ```
 
-## Updating for New `agy` Releases
+## License
 
-All `agy`-specific code is isolated to:
-- `src/types.rs` (`TARGET_AGY_VERSION`) & `Cargo.toml` (`[package.metadata.gravpath] target_agy`)
-- `src/backend/` (`agy.rs`, `acp.rs`)
-- `src/transform.rs` (routes frontend requests directly or transforms them into `TurnRequest`)
-- `src/frontend/` (`http.rs`, `acp.rs`, `stdio.rs`)
-- `src/help/*.rs`
+Copyright (c) 2026 Ali Utku Çakır
+
+Licensed under the [MIT License](LICENSE).
