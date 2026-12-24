@@ -73,7 +73,6 @@ pub use types::*;
 
 use std::sync::Arc;
 
-/// High-level client wrapping an `AcpBackend`.
 #[derive(Clone)]
 pub struct Client {
     backend: Arc<dyn Backend>,
@@ -115,7 +114,6 @@ impl Client {
         self.backend.list_sessions().await
     }
 
-    /// Runs a single turn in an ephemeral session and closes it afterward.
     pub async fn run(&self, req: TurnRequest) -> Result<TurnResult> {
         let opts = SessionOpts {
             model: req.model.clone(),
@@ -128,7 +126,6 @@ impl Client {
     }
 }
 
-/// Active conversation session.
 pub struct Session {
     backend: Arc<dyn Backend>,
     info: SessionInfo,

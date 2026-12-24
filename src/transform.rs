@@ -2,19 +2,15 @@ use crate::types::{Backend, Error, EventRx, Mode, Result, TurnRequest};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-/// Message shape accepted by OpenAI-style Completions frontends.
 #[derive(Debug, Clone, Deserialize, Serialize)]
 pub struct ChatMessage {
     pub role: String,
     pub content: Value,
 }
 
-/// Normalized input handed by any frontend into the central transformer.
 #[derive(Debug, Clone)]
 pub enum Incoming {
-    /// Direct prompt turn (from `run`, `stdio`, or REST `/v1/run`).
     Prompt(TurnRequest),
-    /// OpenAI chat messages to be folded into a prompt turn.
     Messages {
         messages: Vec<ChatMessage>,
         model: Option<String>,
@@ -22,17 +18,14 @@ pub enum Incoming {
         timeout_ms: Option<u64>,
         reuse_session: bool,
     },
-    /// Raw ACP JSON-RPC request (from `acp` frontend).
     AcpRaw { method: String, params: Value },
 }
 
-/// Output produced by [`dispatch`].
 pub enum RouteOutcome {
     Stream(EventRx),
     Raw(Value),
 }
 
-/// Extract plain text from an OpenAI-style message `content` field.
 pub fn message_text(content: &Value) -> String {
     match content {
         Value::String(s) => s.clone(),
@@ -52,7 +45,6 @@ pub fn message_text(content: &Value) -> String {
     }
 }
 
-/// Transform OpenAI chat messages into a single prompt string for a backend turn.
 pub fn messages_to_prompt(messages: &[ChatMessage], reuse_session: bool) -> Result<String> {
     if messages.is_empty() {
         return Err(Error::InvalidRequest("messages must not be empty".into()));
@@ -79,8 +71,6 @@ pub fn messages_to_prompt(messages: &[ChatMessage], reuse_session: bool) -> Resu
     Ok(folded)
 }
 
-/// Transform any frontend [`Incoming`] payload and either route it directly to a
-/// matching backend or shape it into a [`TurnRequest`] for the active backend.
 pub async fn dispatch(
     backend: &dyn Backend,
     _mode: Mode,

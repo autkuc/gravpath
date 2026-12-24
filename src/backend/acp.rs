@@ -296,7 +296,6 @@ async fn spawn_and_init(bin: &PathBuf, cfg: &Config) -> Result<Arc<ProcState>> {
 
     let state = Arc::new(ProcState::new(child, stdin));
 
-    // Drain stderr into buffer so exit errors include diagnostics.
     if let Some(stderr) = stderr {
         let state_err = Arc::clone(&state);
         tokio::spawn(async move {
@@ -319,7 +318,6 @@ async fn spawn_and_init(bin: &PathBuf, cfg: &Config) -> Result<Arc<ProcState>> {
         });
     }
 
-    // Reader task routes responses, session/update notifications, and permission requests.
     let state_rd = Arc::clone(&state);
     let allow_all = cfg.allow_all;
     tokio::spawn(async move {
@@ -377,7 +375,6 @@ async fn spawn_and_init(bin: &PathBuf, cfg: &Config) -> Result<Arc<ProcState>> {
             }
         }
 
-        // EOF: child closed stdout / exited.
         let code = if let Some(mut child) = state_rd.child.lock().await.take() {
             match tokio::time::timeout(std::time::Duration::from_millis(500), child.wait()).await {
                 Ok(Ok(status)) => status.code(),
@@ -393,7 +390,6 @@ async fn spawn_and_init(bin: &PathBuf, cfg: &Config) -> Result<Arc<ProcState>> {
         state_rd.fail_all(code, stderr).await;
     });
 
-    // Send initialize handshake (accepting both camelCase and snake_case keys).
     let init_val = state
         .request(
             "initialize",

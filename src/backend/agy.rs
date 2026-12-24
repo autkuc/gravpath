@@ -1,3 +1,6 @@
+// Helpers for invoking the local `agy` binary: strips Windows `\\?\` prefixes,
+// strips `\r`/ANSI spinner frames from `agy models`, and passes `--json-schema`
+// via a 0600 temp file to avoid Windows argv quote stripping.
 use crate::types::{Error, ModelInfo, Result, TurnRequest, TurnResult, Usage};
 use serde::Deserialize;
 use serde_json::Value;
@@ -37,7 +40,6 @@ impl Drop for TempFile {
     }
 }
 
-/// Strip Windows verbatim path prefixes (`\\?\` and `\\?\UNC\`).
 pub fn clean_path(p: &Path) -> PathBuf {
     let s = p.to_string_lossy();
     if let Some(rest) = s.strip_prefix(r"\\?\UNC\") {
@@ -49,7 +51,6 @@ pub fn clean_path(p: &Path) -> PathBuf {
     }
 }
 
-/// Resolve `agy`: explicit path -> `PATH` -> OS default install location.
 pub fn find_binary(explicit: Option<&Path>) -> Result<PathBuf> {
     if let Some(p) = explicit {
         let cleaned = clean_path(p);
@@ -94,7 +95,6 @@ pub fn find_binary(explicit: Option<&Path>) -> Result<PathBuf> {
     Err(Error::BinaryNotFound)
 }
 
-/// Cleanly shut down a spawned child process: drop stdin, wait up to 1s, then kill.
 pub async fn shutdown_child(mut child: Child, stdin: Option<ChildStdin>) {
     drop(stdin);
     if tokio::time::timeout(Duration::from_secs(1), child.wait())
@@ -106,7 +106,6 @@ pub async fn shutdown_child(mut child: Child, stdin: Option<ChildStdin>) {
     }
 }
 
-/// Strip ANSI CSI escape sequences from a string.
 fn strip_ansi(s: &str) -> String {
     let mut out = String::with_capacity(s.len());
     let mut chars = s.chars().peekable();
@@ -125,11 +124,9 @@ fn strip_ansi(s: &str) -> String {
     out
 }
 
-/// Parse `agy models` stdout after stripping `\r` spinner frames and ANSI sequences.
 pub fn parse_models(raw: &str) -> Vec<ModelInfo> {
     let mut out = Vec::new();
     for line in raw.lines() {
-        // Spinner frames overwrite the same line using `\r`; keep the last non-empty segment.
         let segment = line
             .split('\r')
             .map(strip_ansi)
@@ -145,7 +142,6 @@ pub fn parse_models(raw: &str) -> Vec<ModelInfo> {
             continue;
         }
 
-        // Expect `<slug>  <Display Name>` (two or more spaces, or a tab).
         let Some((id, display)) = split_model_line(&clean) else {
             continue;
         };
@@ -174,7 +170,6 @@ fn split_model_line(line: &str) -> Option<(&str, &str)> {
     None
 }
 
-/// Run `agy models` and return the parsed model list.
 pub async fn models(bin: &Path, env: &BTreeMap<String, String>) -> Result<Vec<ModelInfo>> {
     let output = Command::new(bin)
         .arg("models")
@@ -215,8 +210,6 @@ struct OneshotEnvelope {
     usage: Option<Usage>,
 }
 
-/// Run a one-shot `agy -p <prompt> --output-format json --json-schema <temp_path>`.
-/// Writes the JSON schema to a temporary file to avoid cross-platform quoting issues.
 pub async fn oneshot_schema(
     bin: &Path,
     env: &BTreeMap<String, String>,
@@ -279,7 +272,6 @@ pub async fn oneshot_schema(
         fut.await?
     };
 
-    // Keep temp file alive until after child finishes.
     drop(tmp);
 
     if !output.status.success() {
