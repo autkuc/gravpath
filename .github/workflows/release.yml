@@ -1,0 +1,270 @@
+name: Build and Release
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag (e.g. v1.0.0)"
+        required: true
+        type: string
+      title:
+        description: "Release title (defaults to 'gravpath <tag>')"
+        required: false
+        default: ""
+        type: string
+      notes:
+        description: "Custom release description / notes"
+        required: false
+        default: ""
+        type: string
+      generate_notes:
+        description: "Include GitHub auto-generated release notes"
+        required: false
+        default: true
+        type: boolean
+      draft:
+        description: "Publish as draft release"
+        required: false
+        default: false
+        type: boolean
+      prerelease:
+        description: "Mark as prerelease"
+        required: false
+        default: false
+        type: boolean
+      verify_version:
+        description: "Verify binary --version matches tag"
+        required: false
+        default: true
+        type: boolean
+
+permissions:
+  contents: read
+
+jobs:
+  resolve:
+    runs-on: ubuntu-22.04
+    outputs:
+      should_release: ${{ steps.meta.outputs.should_release }}
+      version: ${{ steps.meta.outputs.version }}
+      tag: ${{ steps.meta.outputs.tag }}
+      title: ${{ steps.meta.outputs.title }}
+      draft: ${{ steps.meta.outputs.draft }}
+      prerelease: ${{ steps.meta.outputs.prerelease }}
+      generate_notes: ${{ steps.meta.outputs.generate_notes }}
+      verify_version: ${{ steps.meta.outputs.verify_version }}
+    steps:
+      - name: Resolve release parameters
+        id: meta
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          INPUT_TAG: ${{ inputs.tag }}
+          INPUT_TITLE: ${{ inputs.title }}
+          INPUT_DRAFT: ${{ inputs.draft }}
+          INPUT_PRERELEASE: ${{ inputs.prerelease }}
+          INPUT_GENERATE_NOTES: ${{ inputs.generate_notes }}
+          INPUT_VERIFY_VERSION: ${{ inputs.verify_version }}
+        run: |
+          set -euo pipefail
+          should_release="false"
+          version=""
+          tag=""
+          title=""
+          draft="false"
+          prerelease="false"
+          generate_notes="true"
+          verify_version="true"
+
+          if [ "$EVENT_NAME" = "workflow_dispatch" ]; then
+            should_release="true"
+            tag="$INPUT_TAG"
+            version="${tag#v}"
+            if [ -z "$tag" ]; then
+              echo "::error::Release tag cannot be empty"
+              exit 1
+            fi
+            title="${INPUT_TITLE:-gravpath $tag}"
+            draft="$INPUT_DRAFT"
+            prerelease="$INPUT_PRERELEASE"
+            generate_notes="$INPUT_GENERATE_NOTES"
+            verify_version="$INPUT_VERIFY_VERSION"
+            if [[ "$version" == *-* ]]; then
+              prerelease="true"
+            fi
+          fi
+
+          {
+            echo "should_release=$should_release"
+            echo "version=$version"
+            echo "tag=$tag"
+            echo "title=$title"
+            echo "draft=$draft"
+            echo "prerelease=$prerelease"
+            echo "generate_notes=$generate_notes"
+            echo "verify_version=$verify_version"
+          } >> "$GITHUB_OUTPUT"
+
+  build:
+    needs: resolve
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-22.04
+            target: linux-x86_64
+            ext: ""
+            archive: tar.gz
+          - os: ubuntu-24.04-arm
+            target: linux-arm64
+            ext: ""
+            archive: tar.gz
+          - os: macos-latest
+            target: macos-arm64
+            ext: ""
+            archive: tar.gz
+          - os: windows-latest
+            target: windows-x86_64
+            ext: ".exe"
+            archive: zip
+    runs-on: ${{ matrix.os }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+
+      - name: Clippy and tests
+        run: |
+          cargo clippy --all-targets -- -D warnings
+          cargo test --all-targets
+          cargo test --no-default-features
+
+      - name: Build release binary
+        run: cargo build --release
+
+      - name: Smoke test
+        shell: bash
+        env:
+          BIN: target/release/gravpath${{ matrix.ext }}
+        run: |
+          set -euo pipefail
+          "./$BIN" --version
+          "./$BIN" --help
+          set +e
+          "./$BIN" >/dev/null 2>&1
+          test $? -eq 2
+          set -e
+
+      - name: Verify version matches release tag
+        if: needs.resolve.outputs.should_release == 'true' && needs.resolve.outputs.verify_version == 'true'
+        shell: bash
+        env:
+          BIN: target/release/gravpath${{ matrix.ext }}
+          EXPECTED_VERSION: ${{ needs.resolve.outputs.version }}
+        run: |
+          set -euo pipefail
+          actual="$("./$BIN" --version | head -n 1 | awk '{print $1 " " $2}')"
+          expected="gravpath $EXPECTED_VERSION"
+          if [ "$actual" != "$expected" ]; then
+            echo "::error::Version mismatch: binary reports '$actual', expected '$expected'"
+            exit 1
+          fi
+
+      - name: Package release archive (Unix)
+        if: needs.resolve.outputs.should_release == 'true' && matrix.archive == 'tar.gz'
+        shell: bash
+        env:
+          VERSION: ${{ needs.resolve.outputs.version }}
+          TARGET: ${{ matrix.target }}
+        run: |
+          set -euo pipefail
+          pkg="gravpath-${VERSION}-${TARGET}"
+          mkdir -p "dist/${pkg}"
+          cp target/release/gravpath LICENSE README.md "dist/${pkg}/"
+          tar -C dist -czf "dist/${pkg}.tar.gz" "${pkg}"
+
+      - name: Package release archive (Windows)
+        if: needs.resolve.outputs.should_release == 'true' && matrix.archive == 'zip'
+        shell: pwsh
+        env:
+          VERSION: ${{ needs.resolve.outputs.version }}
+          TARGET: ${{ matrix.target }}
+        run: |
+          $pkg = "gravpath-$env:VERSION-$env:TARGET"
+          New-Item -ItemType Directory -Force -Path "dist/$pkg" | Out-Null
+          Copy-Item target/release/gravpath.exe, LICENSE, README.md -Destination "dist/$pkg/"
+          Compress-Archive -Path "dist/$pkg" -DestinationPath "dist/$pkg.zip" -Force
+
+      - name: Upload release artifact
+        if: needs.resolve.outputs.should_release == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: gravpath-${{ matrix.target }}
+          path: |
+            dist/*.tar.gz
+            dist/*.zip
+          if-no-files-found: error
+
+  release:
+    needs: [resolve, build]
+    if: needs.resolve.outputs.should_release == 'true'
+    permissions:
+      contents: write
+    runs-on: ubuntu-22.04
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Download build artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: release-assets
+          merge-multiple: true
+
+      - name: Generate checksums
+        working-directory: release-assets
+        run: sha256sum *.tar.gz *.zip > SHA256SUMS
+
+      - name: Publish GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.resolve.outputs.tag }}
+          TITLE: ${{ needs.resolve.outputs.title }}
+          NOTES: ${{ inputs.notes }}
+          GENERATE_NOTES: ${{ needs.resolve.outputs.generate_notes }}
+          DRAFT: ${{ needs.resolve.outputs.draft }}
+          PRERELEASE: ${{ needs.resolve.outputs.prerelease }}
+        run: |
+          set -euo pipefail
+          args=(
+            "$TAG"
+            release-assets/*.tar.gz
+            release-assets/*.zip
+            release-assets/SHA256SUMS
+            --title "$TITLE"
+            --target "${GITHUB_SHA}"
+          )
+          if [ -n "$NOTES" ]; then
+            args+=(--notes "$NOTES")
+          elif [ "$GENERATE_NOTES" != "true" ]; then
+            args+=(--notes "")
+          fi
+          if [ "$GENERATE_NOTES" = "true" ]; then
+            args+=(--generate-notes)
+          fi
+          if [ "$DRAFT" = "true" ]; then
+            args+=(--draft)
+          fi
+          if [ "$PRERELEASE" = "true" ]; then
+            args+=(--prerelease)
+          fi
+          gh release create "${args[@]}"
