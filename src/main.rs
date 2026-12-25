@@ -53,10 +53,10 @@ fn print_root_help() {
            run    {}\n  \
            start  {}\n\n\
          Options:\n  \
-           --bin <BIN>                     Path to the agy binary (or URL/cmd for --input http|stdio)\n  \
+           --bin <BIN>                     Path to the agy binary\n  \
            --cwd <CWD>                     Default working directory for sessions\n  \
            --input <MODE>                  Input/backend mode: acp, http, stdio [default: acp]\n  \
-           --output <MODE>                 Output/frontend mode: acp, http, stdio\n  \
+           --output <MODE>                 Output/frontend mode: acp, http, stdio\n  \\
            --dangerously-skip-permissions  Auto-approve all tool permission requests (alias: --yolo)\n  \
            -h, --help                      Print help\n  \
            -V, --version                   Print version\n\n\
@@ -77,7 +77,7 @@ fn print_run_help() {
            -s, --session <SESSION>         Resume an existing session by ID\n  \
                --json                      Print full TurnResult as JSON\n  \
                --schema <SCHEMA>           Inline JSON schema or path to schema file\n  \
-               --bin <BIN>                 Path to the agy binary (or URL/cmd for --input http|stdio)\n  \
+               --bin <BIN>                 Path to the agy binary\n  \
                --cwd <CWD>                 Default working directory for sessions\n  \
                --input <MODE>              Input/backend mode: acp, http, stdio [default: acp]\n  \
                --output <MODE>             Force output format: acp, http, stdio\n  \
@@ -98,7 +98,7 @@ fn print_start_help() {
                --model <MODEL>             Default model slug for sessions\n  \
            -b, --bind <BIND>               HTTP bind address [default: 127.0.0.1:4141]\n  \
                --token <TOKEN>             Bearer token for /v1/*\n  \
-               --bin <BIN>                 Path to the agy binary (or URL/cmd for --input http|stdio)\n  \
+               --bin <BIN>                 Path to the agy binary\n  \
                --cwd <CWD>                 Default working directory for sessions\n  \
                --input <MODE>              Input/backend mode: acp, http, stdio [default: acp]\n  \
                --output <MODE>             Output/frontend mode: acp, http, stdio\n  \

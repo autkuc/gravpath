@@ -1,10 +1,6 @@
-use crate::types::{
-    Backend, Error, EventRx, Mode, Result, SessionInfo, SessionOpts, TARGET_AGY_VERSION,
-    TurnRequest, TurnResult, VERSION,
-};
+use crate::types::{Backend, Error, EventRx, Mode, Result, TurnRequest, TurnResult};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
-use std::path::PathBuf;
 
 #[derive(Debug, Clone, Deserialize, Serialize)]
 pub struct ChatMessage {
@@ -75,70 +71,6 @@ pub fn messages_to_prompt(messages: &[ChatMessage], reuse_session: bool) -> Resu
     Ok(folded)
 }
 
-/// Force-translate common ACP JSON-RPC methods onto any Backend implementation.
-pub async fn force_acp_via_backend(
-    backend: &dyn Backend,
-    method: &str,
-    params: Value,
-) -> Result<Value> {
-    let parse_opts = |p: &Value| SessionOpts {
-        cwd: p.get("cwd").and_then(Value::as_str).map(PathBuf::from),
-        model: p.get("model").and_then(Value::as_str).map(str::to_owned),
-        mode: p.get("mode").and_then(Value::as_str).map(str::to_owned),
-    };
-    let sid = |p: &Value| -> Result<String> {
-        p.get("sessionId")
-            .or_else(|| p.get("session_id"))
-            .and_then(Value::as_str)
-            .map(str::to_owned)
-            .ok_or_else(|| Error::InvalidRequest("missing sessionId".into()))
-    };
-    let to_acp = |info: &SessionInfo| {
-        let mut obj = json!({ "sessionId": info.id });
-        if let Some(ref cwd) = info.cwd {
-            obj["cwd"] = json!(cwd);
-        }
-        if let Some(ref model) = info.model {
-            obj["model"] = json!(model);
-        }
-        if let Some(ref title) = info.title {
-            obj["title"] = json!(title);
-        }
-        obj
-    };
-    match method {
-        "initialize" => Ok(json!({
-            "protocolVersion": 1,
-            "agentInfo": { "name": "gravpath", "version": VERSION },
-            "agentCapabilities": {
-                "loadSession": true,
-                "sessionCapabilities": { "resume": {}, "list": {}, "close": {} }
-            },
-            "_meta": { "targetAgyVersion": TARGET_AGY_VERSION, "transformed": true }
-        })),
-        "session/new" => Ok(to_acp(&backend.create_session(parse_opts(&params)).await?)),
-        "session/resume" => {
-            let id = sid(&params)?;
-            Ok(to_acp(&backend.resume_session(&id, parse_opts(&params)).await?))
-        }
-        "session/list" => {
-            let list: Vec<Value> = backend.list_sessions().await?.iter().map(to_acp).collect();
-            Ok(json!({ "sessions": list }))
-        }
-        "session/close" => {
-            backend.close_session(&sid(&params)?).await?;
-            Ok(json!({}))
-        }
-        "session/cancel" => {
-            backend.cancel_turn(&sid(&params)?).await?;
-            Ok(json!({}))
-        }
-        _ => Err(Error::Unsupported(format!(
-            "backend does not support direct ACP method `{method}`"
-        ))),
-    }
-}
-
 /// Format a completed TurnResult into the requested output mode envelope.
 pub fn format_turn_result(output: Mode, result: &TurnResult) -> Result<String> {
     let val = match output {
@@ -200,12 +132,14 @@ pub async fn dispatch(
 ) -> Result<RouteOutcome> {
     match input {
         Incoming::AcpRaw { method, params } => {
-            let res = if backend.supports_raw_acp() {
-                backend.acp_raw(&method, params).await?
+            if backend.supports_raw_acp() {
+                let res = backend.acp_raw(&method, params).await?;
+                Ok(RouteOutcome::Raw(res))
             } else {
-                force_acp_via_backend(backend, &method, params).await?
-            };
-            Ok(RouteOutcome::Raw(res))
+                Err(Error::Unsupported(format!(
+                    "backend does not support direct ACP method `{method}`"
+                )))
+            }
         }
         Incoming::Prompt(req) => {
             let sid = session_id
