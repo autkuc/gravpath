@@ -1,6 +1,6 @@
 [package]
 name = "gravpath"
-version = "0.1.0"
+version = "1.0.0"
 edition = "2024"
 description = "Stable headless Rust library and CLI wrapper for agy (Google Antigravity CLI)"
 
