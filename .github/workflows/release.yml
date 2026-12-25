@@ -47,7 +47,7 @@ permissions:
 
 jobs:
   resolve:
-    runs-on: ubuntu-22.04
+    runs-on: ubuntu-24.04
     outputs:
       should_release: ${{ steps.meta.outputs.should_release }}
       version: ${{ steps.meta.outputs.version }}
@@ -114,7 +114,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - os: ubuntu-22.04
+          - os: ubuntu-24.04
             target: linux-x86_64
             ext: ""
             archive: tar.gz
@@ -132,8 +132,25 @@ jobs:
             archive: zip
     runs-on: ${{ matrix.os }}
     steps:
-      - name: Checkout
-        uses: actions/checkout@v4
+      - name: Checkout (SHA-256)
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          REF: ${{ github.ref }}
+          SHA: ${{ github.sha }}
+          EVENT_NAME: ${{ github.event_name }}
+        run: |
+          set -euo pipefail
+          git --version
+          git init --object-format=sha256 .
+          git remote add origin "https://x-access-token:${GH_TOKEN}@github.com/${REPO}.git"
+          if [ "$EVENT_NAME" = "pull_request" ]; then
+            git fetch --depth 1 origin "$REF"
+          else
+            git fetch --depth 1 origin "$SHA"
+          fi
+          git checkout --detach FETCH_HEAD
 
       - name: Install Rust toolchain
         uses: dtolnay/rust-toolchain@stable
@@ -217,13 +234,8 @@ jobs:
     if: needs.resolve.outputs.should_release == 'true'
     permissions:
       contents: write
-    runs-on: ubuntu-22.04
+    runs-on: ubuntu-24.04
     steps:
-      - name: Checkout
-        uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
-
       - name: Download build artifacts
         uses: actions/download-artifact@v4
         with:
@@ -250,6 +262,7 @@ jobs:
             release-assets/*.tar.gz
             release-assets/*.zip
             release-assets/SHA256SUMS
+            --repo "${GITHUB_REPOSITORY}"
             --title "$TITLE"
             --target "${GITHUB_SHA}"
           )
