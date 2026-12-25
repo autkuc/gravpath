@@ -16,6 +16,8 @@ use std::process::ExitCode;
 struct Cli {
     bin: Option<PathBuf>,
     cwd: Option<PathBuf>,
+    input: Option<Mode>,
+    output: Option<Mode>,
     allow_all: bool,
     extra_args: Vec<String>,
     command: Command,
@@ -51,8 +53,10 @@ fn print_root_help() {
            run    {}\n  \
            start  {}\n\n\
          Options:\n  \
-           --bin <BIN>                     Path to the agy binary\n  \
+           --bin <BIN>                     Path to the agy binary (or URL/cmd for --input http|stdio)\n  \
            --cwd <CWD>                     Default working directory for sessions\n  \
+           --input <MODE>                  Input/backend mode: acp, http, stdio [default: acp]\n  \
+           --output <MODE>                 Output/frontend mode: acp, http, stdio\n  \
            --dangerously-skip-permissions  Auto-approve all tool permission requests (alias: --yolo)\n  \
            -h, --help                      Print help\n  \
            -V, --version                   Print version\n\n\
@@ -73,8 +77,10 @@ fn print_run_help() {
            -s, --session <SESSION>         Resume an existing session by ID\n  \
                --json                      Print full TurnResult as JSON\n  \
                --schema <SCHEMA>           Inline JSON schema or path to schema file\n  \
-               --bin <BIN>                 Path to the agy binary\n  \
+               --bin <BIN>                 Path to the agy binary (or URL/cmd for --input http|stdio)\n  \
                --cwd <CWD>                 Default working directory for sessions\n  \
+               --input <MODE>              Input/backend mode: acp, http, stdio [default: acp]\n  \
+               --output <MODE>             Force output format: acp, http, stdio\n  \
                --dangerously-skip-permissions  Auto-approve all permissions (alias: --yolo)\n  \
            -h, --help                      Print help\n\n\
          {}",
@@ -88,12 +94,14 @@ fn print_start_help() {
         "{}\n\n\
          Usage: gravpath start [OPTIONS] --mode <MODE> [-- <EXTRA_ARGS>...]\n\n\
          Options:\n  \
-           -m, --mode <MODE>               Mode: http, acp, stdio\n  \
+           -m, --mode <MODE>               Mode: http, acp, stdio (or use --output)\n  \
                --model <MODEL>             Default model slug for sessions\n  \
            -b, --bind <BIND>               HTTP bind address [default: 127.0.0.1:4141]\n  \
                --token <TOKEN>             Bearer token for /v1/*\n  \
-               --bin <BIN>                 Path to the agy binary\n  \
+               --bin <BIN>                 Path to the agy binary (or URL/cmd for --input http|stdio)\n  \
                --cwd <CWD>                 Default working directory for sessions\n  \
+               --input <MODE>              Input/backend mode: acp, http, stdio [default: acp]\n  \
+               --output <MODE>             Output/frontend mode: acp, http, stdio\n  \
                --dangerously-skip-permissions  Auto-approve all permissions (alias: --yolo)\n  \
            -h, --help                      Print help\n\n\
          {}",
@@ -123,6 +131,8 @@ fn parse_args() -> Result<Option<Cli>> {
     let mut iter = std::env::args().skip(1);
     let mut bin = None;
     let mut cwd = None;
+    let mut input: Option<Mode> = None;
+    let mut output: Option<Mode> = None;
     let mut allow_all = false;
     let mut extra_args = Vec::new();
     let mut subcmd: Option<String> = None;
@@ -172,6 +182,8 @@ fn parse_args() -> Result<Option<Cli>> {
             }
             "--bin" => bin = Some(PathBuf::from(take_val("--bin")?)),
             "--cwd" => cwd = Some(PathBuf::from(take_val("--cwd")?)),
+            "--input" => input = Some(parse_mode(&take_val("--input")?)?),
+            "--output" => output = Some(parse_mode(&take_val("--output")?)?),
             "--dangerously-skip-permissions" | "--yolo" => allow_all = true,
             _ if subcmd.is_none() => match arg {
                 "run" | "start" => subcmd = Some(raw_arg),
@@ -212,14 +224,32 @@ fn parse_args() -> Result<Option<Cli>> {
             json,
             schema,
         },
-        Some("start") => Command::Start {
-            mode: mode.ok_or_else(|| Error::InvalidRequest("missing --mode <http|acp|stdio>".into()))?,
-            model,
-            #[cfg(feature = "http")]
-            bind,
-            #[cfg(feature = "http")]
-            token,
-        },
+        Some("start") => {
+            let resolved_mode = match (mode, output) {
+                (Some(m), Some(o)) if m != o => {
+                    return Err(Error::InvalidRequest(format!(
+                        "--mode {} conflicts with --output {}",
+                        m.as_str(),
+                        o.as_str()
+                    )));
+                }
+                (Some(m), _) => m,
+                (None, Some(o)) => o,
+                (None, None) => {
+                    return Err(Error::InvalidRequest(
+                        "missing --mode <http|acp|stdio> (or --output)".into(),
+                    ));
+                }
+            };
+            Command::Start {
+                mode: resolved_mode,
+                model,
+                #[cfg(feature = "http")]
+                bind,
+                #[cfg(feature = "http")]
+                token,
+            }
+        }
         _ => {
             print_root_help();
             return Err(Error::InvalidRequest("missing command (run | start)".into()));
@@ -229,6 +259,8 @@ fn parse_args() -> Result<Option<Cli>> {
     Ok(Some(Cli {
         bin,
         cwd,
+        input,
+        output,
         allow_all,
         extra_args,
         command,
@@ -268,6 +300,7 @@ async fn run(cli: Cli) -> Result<()> {
         ..Default::default()
     };
 
+    let input_mode = cli.input.unwrap_or(Mode::Acp);
     match cli.command {
         Command::Run {
             prompt,
@@ -282,7 +315,7 @@ async fn run(cli: Cli) -> Result<()> {
                 Some(s) => Some(parse_schema(&s)?),
                 None => None,
             };
-            let client = Client::connect(cfg).await?;
+            let client = Client::connect_with_mode(cfg, input_mode).await?;
             let req = TurnRequest {
                 prompt: prompt_text,
                 model: model.clone(),
@@ -303,7 +336,9 @@ async fn run(cli: Cli) -> Result<()> {
                     r?
                 }
             };
-            if json {
+            if let Some(out_mode) = cli.output {
+                println!("{}", gravpath::transform::format_turn_result(out_mode, &result)?);
+            } else if json {
                 println!(
                     "{}",
                     serde_json::to_string(&result)
@@ -337,7 +372,14 @@ async fn run(cli: Cli) -> Result<()> {
                 )));
             }
             let _lock = lock::acquire_exclusive(mode.as_str())?;
-            let cfg = Config { model, ..cfg };
+            let _cfg = Config { model, ..cfg };
+            if input_mode != mode {
+                eprintln!(
+                    "gravpath: pairing input={} output={} (transforming)",
+                    input_mode.as_str(),
+                    mode.as_str()
+                );
+            }
             match mode {
                 #[cfg(feature = "http")]
                 Mode::Http => {
@@ -350,7 +392,7 @@ async fn run(cli: Cli) -> Result<()> {
                             "gravpath: warning: listening on non-loopback address {addr} without --token"
                         );
                     }
-                    let client = Client::connect(cfg).await?;
+                    let client = Client::connect_with_mode(_cfg, input_mode).await?;
                     let app = gravpath::frontend::http::router(client.backend(), token);
                     eprintln!("gravpath {VERSION} listening on http://{bind}");
                     axum::serve(listener, app)
@@ -360,12 +402,12 @@ async fn run(cli: Cli) -> Result<()> {
                 }
                 #[cfg(feature = "acp")]
                 Mode::Acp => {
-                    let client = Client::connect(cfg).await?;
+                    let client = Client::connect_with_mode(_cfg, input_mode).await?;
                     gravpath::frontend::acp::run(client.backend()).await
                 }
                 #[cfg(feature = "stdio")]
                 Mode::Stdio => {
-                    let client = Client::connect(cfg).await?;
+                    let client = Client::connect_with_mode(_cfg, input_mode).await?;
                     gravpath::frontend::stdio::run(client.backend()).await
                 }
                 #[allow(unreachable_patterns)]

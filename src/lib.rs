@@ -1,6 +1,10 @@
 pub mod backend {
     pub mod acp;
     pub mod agy;
+    #[cfg(feature = "http")]
+    pub mod http;
+    #[cfg(feature = "stdio")]
+    pub mod stdio;
 }
 pub mod frontend {
     #[cfg(feature = "acp")]
@@ -80,10 +84,22 @@ pub struct Client {
 
 impl Client {
     pub async fn connect(cfg: Config) -> Result<Self> {
-        let backend = backend::acp::AcpBackend::connect(cfg).await?;
-        Ok(Self {
-            backend: Arc::new(backend),
-        })
+        Self::connect_with_mode(cfg, Mode::Acp).await
+    }
+
+    pub async fn connect_with_mode(cfg: Config, input: Mode) -> Result<Self> {
+        let backend: Arc<dyn Backend> = match input {
+            Mode::Acp => Arc::new(backend::acp::AcpBackend::connect(cfg).await?),
+            #[cfg(feature = "http")]
+            Mode::Http => Arc::new(backend::http::HttpBackend::connect(cfg).await?),
+            #[cfg(not(feature = "http"))]
+            Mode::Http => return Err(Error::Unsupported("http feature not enabled".into())),
+            #[cfg(feature = "stdio")]
+            Mode::Stdio => Arc::new(backend::stdio::StdioBackend::connect(cfg).await?),
+            #[cfg(not(feature = "stdio"))]
+            Mode::Stdio => return Err(Error::Unsupported("stdio feature not enabled".into())),
+        };
+        Ok(Self { backend })
     }
 
     pub fn backend(&self) -> Arc<dyn Backend> {
