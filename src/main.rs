@@ -38,6 +38,8 @@ enum Command {
         bind: String,
         #[cfg(feature = "http")]
         token: Option<String>,
+        #[cfg(feature = "ipc")]
+        socket: Option<String>,
     },
 }
 
@@ -55,8 +57,8 @@ fn print_root_help() {
          Options:\n  \
            --bin <BIN>                     Path to the agy binary\n  \
            --cwd <CWD>                     Default working directory for sessions\n  \
-           --input <MODE>                  Input/backend mode: acp, http, stdio [default: acp]\n  \
-           --output <MODE>                 Output/frontend mode: acp, http, stdio\n  \\
+           --input <MODE>                  Input/backend mode: acp, http, stdio, ipc [default: acp]\n  \
+           --output <MODE>                 Output/frontend mode: acp, http, stdio, ipc\n  \
            --dangerously-skip-permissions  Auto-approve all tool permission requests (alias: --yolo)\n  \
            -h, --help                      Print help\n  \
            -V, --version                   Print version\n\n\
@@ -79,8 +81,8 @@ fn print_run_help() {
                --schema <SCHEMA>           Inline JSON schema or path to schema file\n  \
                --bin <BIN>                 Path to the agy binary\n  \
                --cwd <CWD>                 Default working directory for sessions\n  \
-               --input <MODE>              Input/backend mode: acp, http, stdio [default: acp]\n  \
-               --output <MODE>             Force output format: acp, http, stdio\n  \
+               --input <MODE>              Input/backend mode: acp, http, stdio, ipc [default: acp]\n  \
+               --output <MODE>             Force output format: acp, http, stdio, ipc\n  \
                --dangerously-skip-permissions  Auto-approve all permissions (alias: --yolo)\n  \
            -h, --help                      Print help\n\n\
          {}",
@@ -94,14 +96,15 @@ fn print_start_help() {
         "{}\n\n\
          Usage: gravpath start [OPTIONS] --mode <MODE> [-- <EXTRA_ARGS>...]\n\n\
          Options:\n  \
-           -m, --mode <MODE>               Mode: http, acp, stdio (or use --output)\n  \
+           -m, --mode <MODE>               Mode: http, acp, stdio, ipc (or use --output)\n  \
                --model <MODEL>             Default model slug for sessions\n  \
            -b, --bind <BIND>               HTTP bind address [default: 127.0.0.1:4141]\n  \
                --token <TOKEN>             Bearer token for /v1/*\n  \
+               --socket <PATH>             IPC socket/pipe path (default: platform temp/runtime dir)\n  \
                --bin <BIN>                 Path to the agy binary\n  \
                --cwd <CWD>                 Default working directory for sessions\n  \
-               --input <MODE>              Input/backend mode: acp, http, stdio [default: acp]\n  \
-               --output <MODE>             Output/frontend mode: acp, http, stdio\n  \
+               --input <MODE>              Input/backend mode: acp, http, stdio, ipc [default: acp]\n  \
+               --output <MODE>             Output/frontend mode: acp, http, stdio, ipc\n  \
                --dangerously-skip-permissions  Auto-approve all permissions (alias: --yolo)\n  \
            -h, --help                      Print help\n\n\
          {}",
@@ -115,8 +118,9 @@ fn parse_mode(s: &str) -> Result<Mode> {
         "http" => Ok(Mode::Http),
         "acp" => Ok(Mode::Acp),
         "stdio" => Ok(Mode::Stdio),
+        "ipc" => Ok(Mode::Ipc),
         _ => Err(Error::InvalidRequest(format!(
-            "invalid mode `{s}` (expected: http, acp, stdio)"
+            "invalid mode `{s}` (expected: http, acp, stdio, ipc)"
         ))),
     }
 }
@@ -148,6 +152,8 @@ fn parse_args() -> Result<Option<Cli>> {
     let mut bind = "127.0.0.1:4141".to_string();
     #[cfg(feature = "http")]
     let mut token: Option<String> = None;
+    #[cfg(feature = "ipc")]
+    let mut socket: Option<String> = None;
 
     while let Some(raw_arg) = iter.next() {
         if raw_arg == "--" {
@@ -208,6 +214,8 @@ fn parse_args() -> Result<Option<Cli>> {
                 "-b" | "--bind" => bind = take_val("--bind")?,
                 #[cfg(feature = "http")]
                 "--token" => token = Some(take_val("--token")?),
+                #[cfg(feature = "ipc")]
+                "--socket" => socket = Some(take_val("--socket")?),
                 other => {
                     return Err(Error::InvalidRequest(format!("unknown flag `{other}`")));
                 }
@@ -237,7 +245,7 @@ fn parse_args() -> Result<Option<Cli>> {
                 (None, Some(o)) => o,
                 (None, None) => {
                     return Err(Error::InvalidRequest(
-                        "missing --mode <http|acp|stdio> (or --output)".into(),
+                        "missing --mode <http|acp|stdio|ipc> (or --output)".into(),
                     ));
                 }
             };
@@ -248,6 +256,8 @@ fn parse_args() -> Result<Option<Cli>> {
                 bind,
                 #[cfg(feature = "http")]
                 token,
+                #[cfg(feature = "ipc")]
+                socket,
             }
         }
         _ => {
@@ -359,11 +369,14 @@ async fn run(cli: Cli) -> Result<()> {
             bind,
             #[cfg(feature = "http")]
             token,
+            #[cfg(feature = "ipc")]
+            socket,
         } => {
             let enabled = match mode {
                 Mode::Http => cfg!(feature = "http"),
                 Mode::Acp => cfg!(feature = "acp"),
                 Mode::Stdio => cfg!(feature = "stdio"),
+                Mode::Ipc => cfg!(feature = "ipc"),
             };
             if !enabled {
                 return Err(Error::Unsupported(format!(
@@ -410,6 +423,18 @@ async fn run(cli: Cli) -> Result<()> {
                     let client = Client::connect_with_mode(_cfg, input_mode).await?;
                     gravpath::frontend::stdio::run(client.backend()).await
                 }
+                #[cfg(feature = "ipc")]
+                Mode::Ipc => {
+                    let endpoint = socket.unwrap_or_else(gravpath::frontend::ipc::default_endpoint);
+                    let client = Client::connect_with_mode(_cfg, input_mode).await?;
+                    eprintln!("gravpath {VERSION} listening on ipc://{endpoint}");
+                    gravpath::frontend::ipc::serve_with_shutdown(
+                        client.backend(),
+                        &endpoint,
+                        shutdown_signal(),
+                    )
+                    .await
+                }
                 #[allow(unreachable_patterns)]
                 _ => unreachable!(),
             }
@@ -442,7 +467,7 @@ fn parse_schema(raw: &str) -> Result<Value> {
         .map_err(|e| Error::InvalidRequest(format!("invalid json schema: {e}")))
 }
 
-#[cfg(feature = "http")]
+#[cfg(any(feature = "http", feature = "ipc"))]
 async fn shutdown_signal() {
     let ctrl_c = async {
         let _ = tokio::signal::ctrl_c().await;

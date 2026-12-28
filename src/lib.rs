@@ -7,6 +7,8 @@ pub mod frontend {
     pub mod acp;
     #[cfg(feature = "http")]
     pub mod http;
+    #[cfg(feature = "ipc")]
+    pub mod ipc;
     #[cfg(feature = "stdio")]
     pub mod stdio;
 

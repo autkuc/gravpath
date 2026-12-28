@@ -14,10 +14,11 @@ exclude = [".github/"]
 target_agy = "1.6.2"
 
 [features]
-default = ["acp", "http", "stdio"]
+default = ["acp", "http", "stdio", "ipc"]
 acp = []
 http = ["dep:axum", "dep:tokio-stream"]
 stdio = []
+ipc = ["stdio"]
 
 [dependencies]
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "process", "io-util", "sync", "time", "signal", "net"] }

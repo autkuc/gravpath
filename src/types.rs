@@ -135,6 +135,7 @@ pub enum Mode {
     Http,
     Acp,
     Stdio,
+    Ipc,
 }
 
 impl Mode {
@@ -143,6 +144,7 @@ impl Mode {
             Self::Http => "http",
             Self::Acp => "acp",
             Self::Stdio => "stdio",
+            Self::Ipc => "ipc",
         }
     }
 }

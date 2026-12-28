@@ -119,7 +119,7 @@ pub fn format_turn_result(output: Mode, result: &TurnResult) -> Result<String> {
             }
             json!({ "jsonrpc": "2.0", "id": 1, "result": out })
         }
-        Mode::Stdio => json!({ "id": 1, "type": "ok", "data": result }),
+        Mode::Stdio | Mode::Ipc => json!({ "id": 1, "type": "ok", "data": result }),
     };
     serde_json::to_string(&val).map_err(|e| Error::Protocol(e.to_string()))
 }
@@ -206,5 +206,9 @@ mod tests {
         let stdio: Value = serde_json::from_str(&format_turn_result(Mode::Stdio, &res).unwrap()).unwrap();
         assert_eq!(stdio["type"], "ok");
         assert_eq!(stdio["data"]["text"], "hello");
+
+        let ipc: Value = serde_json::from_str(&format_turn_result(Mode::Ipc, &res).unwrap()).unwrap();
+        assert_eq!(ipc["type"], "ok");
+        assert_eq!(ipc["data"]["text"], "hello");
     }
 }
