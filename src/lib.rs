@@ -1,6 +1,7 @@
 pub mod backend {
     pub mod acp;
     pub mod agy;
+    pub mod stream_json;
 }
 pub mod frontend {
     #[cfg(feature = "acp")]
@@ -82,17 +83,14 @@ pub struct Client {
 
 impl Client {
     pub async fn connect(cfg: Config) -> Result<Self> {
-        Self::connect_with_mode(cfg, Mode::Acp).await
+        Self::connect_with_backend(cfg, BackendMode::Acp).await
     }
 
-    pub async fn connect_with_mode(cfg: Config, input: Mode) -> Result<Self> {
-        let backend: Arc<dyn Backend> = match input {
-            Mode::Acp => Arc::new(backend::acp::AcpBackend::connect(cfg).await?),
-            other => {
-                return Err(Error::Unsupported(format!(
-                    "input mode `{}` is not supported as a backend (only `acp` is supported)",
-                    other.as_str()
-                )));
+    pub async fn connect_with_backend(cfg: Config, backend_mode: BackendMode) -> Result<Self> {
+        let backend: Arc<dyn Backend> = match backend_mode {
+            BackendMode::Acp => Arc::new(backend::acp::AcpBackend::connect(cfg).await?),
+            BackendMode::StreamJson => {
+                Arc::new(backend::stream_json::StreamJsonBackend::connect(cfg).await?)
             }
         };
         Ok(Self { backend })
@@ -192,20 +190,5 @@ impl Session {
 
     pub async fn close(self) -> Result<()> {
         self.backend.close_session(&self.info.id).await
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn target_agy_version_matches_cargo_toml() {
-        let manifest = include_str!("../Cargo.toml");
-        let needle = format!("target_agy = \"{TARGET_AGY_VERSION}\"");
-        assert!(
-            manifest.contains(&needle),
-            "Cargo.toml [package.metadata.gravpath] must contain `{needle}`"
-        );
     }
 }

@@ -1,4 +1,4 @@
-use crate::types::{Backend, Error, EventRx, Mode, Result, TurnRequest, TurnResult};
+use crate::types::{Error, FrontendMode, Result, TurnResult};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
@@ -6,24 +6,6 @@ use serde_json::{Value, json};
 pub struct ChatMessage {
     pub role: String,
     pub content: Value,
-}
-
-#[derive(Debug, Clone)]
-pub enum Incoming {
-    Prompt(TurnRequest),
-    Messages {
-        messages: Vec<ChatMessage>,
-        model: Option<String>,
-        schema: Option<Value>,
-        timeout_ms: Option<u64>,
-        reuse_session: bool,
-    },
-    AcpRaw { method: String, params: Value },
-}
-
-pub enum RouteOutcome {
-    Stream(EventRx),
-    Raw(Value),
 }
 
 pub fn message_text(content: &Value) -> String {
@@ -71,10 +53,10 @@ pub fn messages_to_prompt(messages: &[ChatMessage], reuse_session: bool) -> Resu
     Ok(folded)
 }
 
-/// Format a completed TurnResult into the requested output mode envelope.
-pub fn format_turn_result(output: Mode, result: &TurnResult) -> Result<String> {
+/// Format a completed TurnResult into the requested frontend output envelope.
+pub fn format_turn_result(output: FrontendMode, result: &TurnResult) -> Result<String> {
     let val = match output {
-        Mode::Http => {
+        FrontendMode::Http => {
             let content = if result.text.is_empty() {
                 result
                     .structured_output
@@ -100,7 +82,7 @@ pub fn format_turn_result(output: Mode, result: &TurnResult) -> Result<String> {
                 }
             })
         }
-        Mode::Acp => {
+        FrontendMode::Acp => {
             let mut out = json!({
                 "sessionId": result.session_id,
                 "stopReason": if result.status.is_empty() { "end_turn" } else { &result.status },
@@ -119,54 +101,9 @@ pub fn format_turn_result(output: Mode, result: &TurnResult) -> Result<String> {
             }
             json!({ "jsonrpc": "2.0", "id": 1, "result": out })
         }
-        Mode::Stdio | Mode::Ipc => json!({ "id": 1, "type": "ok", "data": result }),
+        FrontendMode::Stdio | FrontendMode::Ipc => json!({ "id": 1, "type": "ok", "data": result }),
     };
     serde_json::to_string(&val).map_err(|e| Error::Protocol(e.to_string()))
-}
-
-pub async fn dispatch(
-    backend: &dyn Backend,
-    _mode: Mode,
-    session_id: Option<&str>,
-    input: Incoming,
-) -> Result<RouteOutcome> {
-    match input {
-        Incoming::AcpRaw { method, params } => {
-            if backend.supports_raw_acp() {
-                let res = backend.acp_raw(&method, params).await?;
-                Ok(RouteOutcome::Raw(res))
-            } else {
-                Err(Error::Unsupported(format!(
-                    "backend does not support direct ACP method `{method}`"
-                )))
-            }
-        }
-        Incoming::Prompt(req) => {
-            let sid = session_id
-                .ok_or_else(|| Error::InvalidRequest("session_id is required".into()))?;
-            let rx = backend.send_turn(sid, req).await?;
-            Ok(RouteOutcome::Stream(rx))
-        }
-        Incoming::Messages {
-            messages,
-            model,
-            schema,
-            timeout_ms,
-            reuse_session,
-        } => {
-            let sid = session_id
-                .ok_or_else(|| Error::InvalidRequest("session_id is required".into()))?;
-            let prompt = messages_to_prompt(&messages, reuse_session)?;
-            let req = TurnRequest {
-                prompt,
-                model,
-                schema,
-                timeout_ms,
-            };
-            let rx = backend.send_turn(sid, req).await?;
-            Ok(RouteOutcome::Stream(rx))
-        }
-    }
 }
 
 #[cfg(test)]
@@ -195,19 +132,19 @@ mod tests {
             usage: Default::default(),
             duration_ms: 42,
         };
-        let http: Value = serde_json::from_str(&format_turn_result(Mode::Http, &res).unwrap()).unwrap();
+        let http: Value = serde_json::from_str(&format_turn_result(FrontendMode::Http, &res).unwrap()).unwrap();
         assert_eq!(http["object"], "chat.completion");
         assert_eq!(http["choices"][0]["message"]["content"], "hello");
 
-        let acp: Value = serde_json::from_str(&format_turn_result(Mode::Acp, &res).unwrap()).unwrap();
+        let acp: Value = serde_json::from_str(&format_turn_result(FrontendMode::Acp, &res).unwrap()).unwrap();
         assert_eq!(acp["jsonrpc"], "2.0");
         assert_eq!(acp["result"]["sessionId"], "s1");
 
-        let stdio: Value = serde_json::from_str(&format_turn_result(Mode::Stdio, &res).unwrap()).unwrap();
+        let stdio: Value = serde_json::from_str(&format_turn_result(FrontendMode::Stdio, &res).unwrap()).unwrap();
         assert_eq!(stdio["type"], "ok");
         assert_eq!(stdio["data"]["text"], "hello");
 
-        let ipc: Value = serde_json::from_str(&format_turn_result(Mode::Ipc, &res).unwrap()).unwrap();
+        let ipc: Value = serde_json::from_str(&format_turn_result(FrontendMode::Ipc, &res).unwrap()).unwrap();
         assert_eq!(ipc["type"], "ok");
         assert_eq!(ipc["data"]["text"], "hello");
     }

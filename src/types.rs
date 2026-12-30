@@ -8,7 +8,7 @@ use std::pin::Pin;
 use tokio::sync::mpsc;
 
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
-pub const TARGET_AGY_VERSION: &str = "1.6.2";
+pub const TARGET_AGY_VERSION: &str = env!("TARGET_AGY_VERSION");
 
 pub type Result<T> = std::result::Result<T, Error>;
 pub type BoxFuture<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
@@ -128,17 +128,34 @@ pub enum Event {
     Raw { payload: Value },
 }
 
-/// Unified naming scheme for all frontends and CLI `--mode` values.
+/// Backend transport modes supported natively by the `agy` binary.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum BackendMode {
+    Acp,
+    StreamJson,
+}
+
+impl BackendMode {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Acp => "acp",
+            Self::StreamJson => "stream-json",
+        }
+    }
+}
+
+/// Frontend modes exposed by `gravpath` to callers.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
-pub enum Mode {
+pub enum FrontendMode {
     Http,
     Acp,
     Stdio,
     Ipc,
 }
 
-impl Mode {
+impl FrontendMode {
     pub fn as_str(self) -> &'static str {
         match self {
             Self::Http => "http",

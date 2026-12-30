@@ -8,6 +8,10 @@ MODES (--mode):
   stdio   Concurrent NDJSON channel (ops: version, models, run, session.*)
   ipc     Multi-client NDJSON over Unix socket / Windows named pipe (--socket)
 
+BACKENDS (--backend / --input):
+  acp          `agy acp` stdio JSON-RPC server (default)
+  stream-json  `agy --input-format stream-json --output-format stream-json`
+
 PASSTHROUGH (`-- <AGY_ARGS>...`):
   Forwarded verbatim to `agy` (e.g. `--sandbox`, `--add-dir <DIR>`, `--agent <NAME>`).
 

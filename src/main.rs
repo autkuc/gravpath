@@ -6,7 +6,8 @@ mod help {
 mod lock;
 
 use gravpath::{
-    Client, Config, Error, Mode, Result, SessionOpts, TARGET_AGY_VERSION, TurnRequest, VERSION,
+    BackendMode, Client, Config, Error, FrontendMode, Result, SessionOpts, TARGET_AGY_VERSION,
+    TurnRequest, VERSION,
 };
 use serde_json::Value;
 use std::io::Read;
@@ -16,8 +17,8 @@ use std::process::ExitCode;
 struct Cli {
     bin: Option<PathBuf>,
     cwd: Option<PathBuf>,
-    input: Option<Mode>,
-    output: Option<Mode>,
+    backend: Option<BackendMode>,
+    output: Option<FrontendMode>,
     allow_all: bool,
     extra_args: Vec<String>,
     command: Command,
@@ -32,7 +33,7 @@ enum Command {
         schema: Option<String>,
     },
     Start {
-        mode: Mode,
+        mode: FrontendMode,
         model: Option<String>,
         #[cfg(feature = "http")]
         bind: String,
@@ -57,7 +58,7 @@ fn print_root_help() {
          Options:\n  \
            --bin <BIN>                     Path to the agy binary\n  \
            --cwd <CWD>                     Default working directory for sessions\n  \
-           --input <MODE>                  Input/backend mode: acp, http, stdio, ipc [default: acp]\n  \
+           --backend <BACKEND>             agy backend: acp, stream-json [default: acp] (alias: --input)\n  \
            --output <MODE>                 Output/frontend mode: acp, http, stdio, ipc\n  \
            --dangerously-skip-permissions  Auto-approve all tool permission requests (alias: --yolo)\n  \
            -h, --help                      Print help\n  \
@@ -81,7 +82,7 @@ fn print_run_help() {
                --schema <SCHEMA>           Inline JSON schema or path to schema file\n  \
                --bin <BIN>                 Path to the agy binary\n  \
                --cwd <CWD>                 Default working directory for sessions\n  \
-               --input <MODE>              Input/backend mode: acp, http, stdio, ipc [default: acp]\n  \
+               --backend <BACKEND>         agy backend: acp, stream-json [default: acp] (alias: --input)\n  \
                --output <MODE>             Force output format: acp, http, stdio, ipc\n  \
                --dangerously-skip-permissions  Auto-approve all permissions (alias: --yolo)\n  \
            -h, --help                      Print help\n\n\
@@ -103,7 +104,7 @@ fn print_start_help() {
                --socket <PATH>             IPC socket/pipe path (default: platform temp/runtime dir)\n  \
                --bin <BIN>                 Path to the agy binary\n  \
                --cwd <CWD>                 Default working directory for sessions\n  \
-               --input <MODE>              Input/backend mode: acp, http, stdio, ipc [default: acp]\n  \
+               --backend <BACKEND>         agy backend: acp, stream-json [default: acp] (alias: --input)\n  \
                --output <MODE>             Output/frontend mode: acp, http, stdio, ipc\n  \
                --dangerously-skip-permissions  Auto-approve all permissions (alias: --yolo)\n  \
            -h, --help                      Print help\n\n\
@@ -113,12 +114,22 @@ fn print_start_help() {
     );
 }
 
-fn parse_mode(s: &str) -> Result<Mode> {
+fn parse_backend_mode(s: &str) -> Result<BackendMode> {
     match s {
-        "http" => Ok(Mode::Http),
-        "acp" => Ok(Mode::Acp),
-        "stdio" => Ok(Mode::Stdio),
-        "ipc" => Ok(Mode::Ipc),
+        "acp" => Ok(BackendMode::Acp),
+        "stream-json" | "ndjson" => Ok(BackendMode::StreamJson),
+        _ => Err(Error::InvalidRequest(format!(
+            "invalid backend `{s}` (expected: acp, stream-json)"
+        ))),
+    }
+}
+
+fn parse_frontend_mode(s: &str) -> Result<FrontendMode> {
+    match s {
+        "http" => Ok(FrontendMode::Http),
+        "acp" => Ok(FrontendMode::Acp),
+        "stdio" => Ok(FrontendMode::Stdio),
+        "ipc" => Ok(FrontendMode::Ipc),
         _ => Err(Error::InvalidRequest(format!(
             "invalid mode `{s}` (expected: http, acp, stdio, ipc)"
         ))),
@@ -135,8 +146,8 @@ fn parse_args() -> Result<Option<Cli>> {
     let mut iter = std::env::args().skip(1);
     let mut bin = None;
     let mut cwd = None;
-    let mut input: Option<Mode> = None;
-    let mut output: Option<Mode> = None;
+    let mut backend: Option<BackendMode> = None;
+    let mut output: Option<FrontendMode> = None;
     let mut allow_all = false;
     let mut extra_args = Vec::new();
     let mut subcmd: Option<String> = None;
@@ -147,7 +158,7 @@ fn parse_args() -> Result<Option<Cli>> {
     let mut json = false;
     let mut schema = None;
 
-    let mut mode: Option<Mode> = None;
+    let mut mode: Option<FrontendMode> = None;
     #[cfg(feature = "http")]
     let mut bind = "127.0.0.1:4141".to_string();
     #[cfg(feature = "http")]
@@ -188,8 +199,8 @@ fn parse_args() -> Result<Option<Cli>> {
             }
             "--bin" => bin = Some(PathBuf::from(take_val("--bin")?)),
             "--cwd" => cwd = Some(PathBuf::from(take_val("--cwd")?)),
-            "--input" => input = Some(parse_mode(&take_val("--input")?)?),
-            "--output" => output = Some(parse_mode(&take_val("--output")?)?),
+            "--backend" | "--input" => backend = Some(parse_backend_mode(&take_val(arg)?)?),
+            "--output" => output = Some(parse_frontend_mode(&take_val("--output")?)?),
             "--dangerously-skip-permissions" | "--yolo" => allow_all = true,
             _ if subcmd.is_none() => match arg {
                 "run" | "start" => subcmd = Some(raw_arg),
@@ -208,7 +219,7 @@ fn parse_args() -> Result<Option<Cli>> {
                 _ => prompt = Some(raw_arg),
             },
             _ if subcmd.as_deref() == Some("start") => match arg {
-                "-m" | "--mode" => mode = Some(parse_mode(&take_val("--mode")?)?),
+                "-m" | "--mode" => mode = Some(parse_frontend_mode(&take_val("--mode")?)?),
                 "--model" => model = Some(take_val("--model")?),
                 #[cfg(feature = "http")]
                 "-b" | "--bind" => bind = take_val("--bind")?,
@@ -269,7 +280,7 @@ fn parse_args() -> Result<Option<Cli>> {
     Ok(Some(Cli {
         bin,
         cwd,
-        input,
+        backend,
         output,
         allow_all,
         extra_args,
@@ -310,7 +321,7 @@ async fn run(cli: Cli) -> Result<()> {
         ..Default::default()
     };
 
-    let input_mode = cli.input.unwrap_or(Mode::Acp);
+    let backend_mode = cli.backend.unwrap_or(BackendMode::Acp);
     match cli.command {
         Command::Run {
             prompt,
@@ -325,7 +336,7 @@ async fn run(cli: Cli) -> Result<()> {
                 Some(s) => Some(parse_schema(&s)?),
                 None => None,
             };
-            let client = Client::connect_with_mode(cfg, input_mode).await?;
+            let client = Client::connect_with_backend(cfg, backend_mode).await?;
             let req = TurnRequest {
                 prompt: prompt_text,
                 model: model.clone(),
@@ -373,10 +384,10 @@ async fn run(cli: Cli) -> Result<()> {
             socket,
         } => {
             let enabled = match mode {
-                Mode::Http => cfg!(feature = "http"),
-                Mode::Acp => cfg!(feature = "acp"),
-                Mode::Stdio => cfg!(feature = "stdio"),
-                Mode::Ipc => cfg!(feature = "ipc"),
+                FrontendMode::Http => cfg!(feature = "http"),
+                FrontendMode::Acp => cfg!(feature = "acp"),
+                FrontendMode::Stdio => cfg!(feature = "stdio"),
+                FrontendMode::Ipc => cfg!(feature = "ipc"),
             };
             if !enabled {
                 return Err(Error::Unsupported(format!(
@@ -386,16 +397,16 @@ async fn run(cli: Cli) -> Result<()> {
             }
             let _lock = lock::acquire_exclusive(mode.as_str())?;
             let _cfg = Config { model, ..cfg };
-            if input_mode != mode {
+            if backend_mode.as_str() != mode.as_str() {
                 eprintln!(
-                    "gravpath: pairing input={} output={} (transforming)",
-                    input_mode.as_str(),
+                    "gravpath: transforming backend={} frontend={}",
+                    backend_mode.as_str(),
                     mode.as_str()
                 );
             }
             match mode {
                 #[cfg(feature = "http")]
-                Mode::Http => {
+                FrontendMode::Http => {
                     let listener = tokio::net::TcpListener::bind(&bind).await?;
                     if token.as_deref().unwrap_or("").is_empty()
                         && let Ok(addr) = listener.local_addr()
@@ -405,7 +416,7 @@ async fn run(cli: Cli) -> Result<()> {
                             "gravpath: warning: listening on non-loopback address {addr} without --token"
                         );
                     }
-                    let client = Client::connect_with_mode(_cfg, input_mode).await?;
+                    let client = Client::connect_with_backend(_cfg, backend_mode).await?;
                     let app = gravpath::frontend::http::router(client.backend(), token);
                     eprintln!("gravpath {VERSION} listening on http://{bind}");
                     axum::serve(listener, app)
@@ -414,19 +425,19 @@ async fn run(cli: Cli) -> Result<()> {
                     Ok(())
                 }
                 #[cfg(feature = "acp")]
-                Mode::Acp => {
-                    let client = Client::connect_with_mode(_cfg, input_mode).await?;
+                FrontendMode::Acp => {
+                    let client = Client::connect_with_backend(_cfg, backend_mode).await?;
                     gravpath::frontend::acp::run(client.backend()).await
                 }
                 #[cfg(feature = "stdio")]
-                Mode::Stdio => {
-                    let client = Client::connect_with_mode(_cfg, input_mode).await?;
+                FrontendMode::Stdio => {
+                    let client = Client::connect_with_backend(_cfg, backend_mode).await?;
                     gravpath::frontend::stdio::run(client.backend()).await
                 }
                 #[cfg(feature = "ipc")]
-                Mode::Ipc => {
+                FrontendMode::Ipc => {
                     let endpoint = socket.unwrap_or_else(gravpath::frontend::ipc::default_endpoint);
-                    let client = Client::connect_with_mode(_cfg, input_mode).await?;
+                    let client = Client::connect_with_backend(_cfg, backend_mode).await?;
                     eprintln!("gravpath {VERSION} listening on ipc://{endpoint}");
                     gravpath::frontend::ipc::serve_with_shutdown(
                         client.backend(),
